@@ -727,6 +727,46 @@ static void ktp_registerTabBar(UITabBar *tabBar) {
     [gKTPActiveTabBars addObject:tabBar];
 }
 
+static void ktp_presentSettingsFromWindow(UIWindow *window) {
+    if (!window) return;
+    UIViewController *topVC = ktp_topViewControllerInWindow(window);
+    if (!topVC) return;
+    if ([topVC isKindOfClass:[KTPSettingsViewController class]]) return;
+    if ([topVC isKindOfClass:[UINavigationController class]] &&
+        [((UINavigationController *)topVC).topViewController isKindOfClass:[KTPSettingsViewController class]]) {
+        return;
+    }
+
+    if (@available(iOS 10.0, *)) {
+        UIImpactFeedbackGenerator *gen = [[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleMedium];
+        [gen impactOccurred];
+    }
+
+    KTPSettingsViewController *settingsVC = [[KTPSettingsViewController alloc] init];
+    UINavigationController *nav = [[UINavigationController alloc] initWithRootViewController:settingsVC];
+    nav.modalPresentationStyle = UIModalPresentationFormSheet;
+    [topVC presentViewController:nav animated:YES completion:nil];
+}
+
+@interface KTPHomeLongPressDelegate : NSObject <UIGestureRecognizerDelegate>
++ (instancetype)shared;
+@end
+
+@implementation KTPHomeLongPressDelegate
++ (instancetype)shared {
+    static KTPHomeLongPressDelegate *instance = nil;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        instance = [[self alloc] init];
+    });
+    return instance;
+}
+- (BOOL)gestureRecognizer:(UIGestureRecognizer *)gestureRecognizer
+shouldRecognizeSimultaneouslyWithGestureRecognizer:(UIGestureRecognizer *)otherGestureRecognizer {
+    return YES;
+}
+@end
+
 static void ktp_attachHomeLongPressIfNeeded(UITabBar *tabBar) {
     if (objc_getAssociatedObject(tabBar, kKTPTabBarLongPressKey)) return;
 
@@ -736,6 +776,7 @@ static void ktp_attachHomeLongPressIfNeeded(UITabBar *tabBar) {
     lp.cancelsTouchesInView = NO;
     lp.delaysTouchesBegan = NO;
     lp.delaysTouchesEnded = NO;
+    lp.delegate = [KTPHomeLongPressDelegate shared];
     [tabBar addGestureRecognizer:lp];
     objc_setAssociatedObject(tabBar, kKTPTabBarLongPressKey, lp, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
 }
@@ -839,43 +880,14 @@ static void ktp_applyTabVisibility(UITabBar *tabBar) {
 
 - (void)ktp_handleHomeLongPress:(UILongPressGestureRecognizer *)gr {
     if (gr.state != UIGestureRecognizerStateBegan) return;
-    if (!self.window) return;
-
-    UIView *leftmost = nil;
-    CGFloat minX = CGFLOAT_MAX;
-    for (UIView *sub in self.subviews) {
-        if (![sub isKindOfClass:[UIControl class]] || sub.hidden || sub.alpha < 0.05) continue;
-        if (CGRectIsEmpty(sub.frame)) continue;
-        CGFloat x = CGRectGetMinX(sub.frame);
-        if (x < minX) {
-            minX = x;
-            leftmost = sub;
-        }
-    }
-    if (!leftmost) return;
+    if (!self.window || CGRectIsEmpty(self.bounds)) return;
 
     CGPoint pt = [gr locationInView:self];
-    if (!CGRectContainsPoint(CGRectInset(leftmost.frame, -8.0, -8.0), pt)) {
+    if (pt.x > self.bounds.size.width * 0.24) {
         return;
     }
 
-    UIViewController *topVC = ktp_topViewControllerInWindow(self.window);
-    if (!topVC) return;
-    if ([topVC isKindOfClass:[KTPSettingsViewController class]]) return;
-    if ([topVC isKindOfClass:[UINavigationController class]] &&
-        [((UINavigationController *)topVC).topViewController isKindOfClass:[KTPSettingsViewController class]]) {
-        return;
-    }
-
-    if (@available(iOS 10.0, *)) {
-        UIImpactFeedbackGenerator *gen = [[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleMedium];
-        [gen impactOccurred];
-    }
-
-    KTPSettingsViewController *settingsVC = [[KTPSettingsViewController alloc] init];
-    UINavigationController *nav = [[UINavigationController alloc] initWithRootViewController:settingsVC];
-    nav.modalPresentationStyle = UIModalPresentationFormSheet;
-    [topVC presentViewController:nav animated:YES completion:nil];
+    ktp_presentSettingsFromWindow(self.window);
 }
 
 @end
@@ -1055,18 +1067,59 @@ shouldRecognizeSimultaneouslyWithGestureRecognizer:(UIGestureRecognizer *)otherG
     return NO;
 }
 
+- (BOOL)isInsideAnyTabBar:(UIView *)view {
+    UIView *cur = view;
+    while (cur) {
+        if ([cur isKindOfClass:[UITabBar class]]) {
+            return YES;
+        }
+        NSString *clsName = NSStringFromClass([cur class]);
+        if (clsName && [clsName rangeOfString:@"TabBar" options:NSCaseInsensitiveSearch].location != NSNotFound) {
+            return YES;
+        }
+        cur = cur.superview;
+    }
+    return NO;
+}
+
+- (BOOL)hasVisibleTabBarAtPoint:(CGPoint)pt inWindow:(UIWindow *)window {
+    if (!gKTPActiveTabBars) return NO;
+    for (UITabBar *tb in gKTPActiveTabBars.allObjects) {
+        if (!tb || tb.window != window || tb.hidden || tb.alpha < 0.05) continue;
+        CGRect rect = [tb convertRect:tb.bounds toView:window];
+        if (CGRectContainsPoint(CGRectInset(rect, -8.0, -8.0), pt)) {
+            return YES;
+        }
+    }
+    return NO;
+}
+
 - (void)handleOneFingerLongPress:(UILongPressGestureRecognizer *)gr {
     if (gr.state != UIGestureRecognizerStateBegan) return;
-    KTPSettings *s = [KTPSettings shared];
-    if (!s.photoSaverEnabled || !s.oneFingerEnabled) return;
     if (![gr.view isKindOfClass:[UIWindow class]]) return;
 
     UIWindow *window = (UIWindow *)gr.view;
+    CGPoint pt = [gr locationInView:window];
+    UIView *hitView = [window hitTest:pt withEvent:nil];
+
+    CGFloat bottomSafe = 0.0;
+    if (@available(iOS 11.0, *)) {
+        bottomSafe = window.safeAreaInsets.bottom;
+    }
+    CGFloat tabZoneTop = window.bounds.size.height - (bottomSafe + 64.0);
+    if (pt.y >= tabZoneTop && pt.x <= window.bounds.size.width * 0.24) {
+        if ([self isInsideAnyTabBar:hitView] || [self hasVisibleTabBarAtPoint:pt inWindow:window]) {
+            ktp_presentSettingsFromWindow(window);
+            return;
+        }
+    }
+
+    KTPSettings *s = [KTPSettings shared];
+    if (!s.photoSaverEnabled || !s.oneFingerEnabled) return;
+
     UIViewController *topVC = ktp_topViewControllerInWindow(window);
     if (!topVC || [topVC isKindOfClass:[UIAlertController class]]) return;
 
-    CGPoint pt = [gr locationInView:window];
-    UIView *hitView = [window hitTest:pt withEvent:nil];
     if ([self isOrInsideControlOrTabBar:hitView]) return;
 
     NSMutableArray<KTPMediaItem *> *items = [NSMutableArray array];
