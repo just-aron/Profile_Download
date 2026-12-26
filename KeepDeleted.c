@@ -146,7 +146,62 @@ static int setting(const char *name, int fallback) {
     return ((signed char (*)(id, SEL))objc_msgSend)(val, sel_registerName("boolValue")) != 0;
 }
 
+// Shows restored messages faded. The chat table lays out on every scroll and
+// reload, so reused rows are brought back to full opacity here as well.
+typedef void (*IMP)(void);
+typedef struct objc_method *Method;
+Method class_getInstanceMethod(Class c, SEL s);
+IMP method_getImplementation(Method m);
+const char *method_getTypeEncoding(Method m);
+IMP class_replaceMethod(Class c, SEL s, IMP imp, const char *types);
+const char *object_getClassName(id obj);
+
+#define DIM_ALPHA 0.5
+static void (*original_layout)(id table, SEL cmd);
+
+static id send_id(id o, const char *s) { return ((id (*)(id, SEL))objc_msgSend)(o, sel_registerName(s)); }
+static long send_long(id o, const char *s) { return ((long (*)(id, SEL))objc_msgSend)(o, sel_registerName(s)); }
+static id item(id array, long i) {
+    return ((id (*)(id, SEL, long))objc_msgSend)(array, sel_registerName("objectAtIndex:"), i);
+}
+
+// Whether a message text label under this view starts with the deleted mark.
+static int has_mark(id view, int depth) {
+    if (strcmp(object_getClassName(view), "TalkSharedBase.StyledLabel") == 0) {
+        id text = send_id(view, "accessibilityLabel");
+        id mark = ((id (*)(id, SEL, const char *))objc_msgSend)((id)objc_getClass("NSString"),
+                      sel_registerName("stringWithUTF8String:"), "[삭제됨]");
+        return text && ((signed char (*)(id, SEL, id))objc_msgSend)(text, sel_registerName("hasPrefix:"), mark);
+    }
+    if (depth >= 8) return 0;
+    id subviews = send_id(view, "subviews");
+    for (long i = 0, n = send_long(subviews, "count"); i < n; i++)
+        if (has_mark(item(subviews, i), depth + 1)) return 1;
+    return 0;
+}
+
+static void layout_and_dim(id table, SEL cmd) {
+    original_layout(table, cmd);
+    id cells = send_id(table, "visibleCells");
+    for (long i = 0, n = send_long(cells, "count"); i < n; i++) {
+        id content = send_id(item(cells, i), "contentView");
+        ((void (*)(id, SEL, double))objc_msgSend)(content, sel_registerName("setAlpha:"),
+                                                  has_mark(content, 0) ? DIM_ALPHA : 1.0);
+    }
+}
+
+static void dim_deleted(void) {
+    Class table = objc_getClass("KakaoTalk.ChattingTableView");
+    SEL layout = sel_registerName("layoutSubviews");
+    Method m = table ? class_getInstanceMethod(table, layout) : 0;
+    if (!m) return;
+    original_layout = (void (*)(id, SEL))method_getImplementation(m);
+    class_replaceMethod(table, layout, (IMP)layout_and_dim, method_getTypeEncoding(m));
+}
+
 __attribute__((constructor))
 static void keep_deleted_init(void) {
-    if (setting("ktp_keep_deleted", 1)) hook_sqlcipher();
+    if (!setting("ktp_keep_deleted", 1)) return;
+    hook_sqlcipher();
+    dim_deleted();
 }
