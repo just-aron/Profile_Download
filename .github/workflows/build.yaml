@@ -1,7 +1,6 @@
 name: Build ProfilePhotoSaver.dylib
 
 on:
-  push:
   workflow_dispatch:
 
 jobs:
