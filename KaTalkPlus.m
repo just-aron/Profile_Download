@@ -910,10 +910,31 @@ static UIControl *ktp_controlIn(UIView *v) {
 @implementation KTPNativeTabBar
 
 // The app enlarges the bottom safe area to make room for its own tab bar. Inside
-// that area the system bar gets squashed, so report the device's inset instead.
+// that area the system bar gets squashed (e.g. 82 - 69 = 13pt), so report zero
+// safe area insets and explicitly expand the floating platter view on layout.
 - (UIEdgeInsets)safeAreaInsets {
-    UIWindow *window = self.window;
-    return window ? UIEdgeInsetsMake(0.0, 0.0, window.safeAreaInsets.bottom, 0.0) : [super safeAreaInsets];
+    return UIEdgeInsetsZero;
+}
+
+- (CGSize)sizeThatFits:(CGSize)size {
+    CGFloat h = (self.bounds.size.height > 0.0) ? self.bounds.size.height : 60.0;
+    return CGSizeMake(size.width, h);
+}
+
+- (void)layoutSubviews {
+    [super layoutSubviews];
+    CGFloat targetH = (self.bounds.size.height >= 48.0) ? self.bounds.size.height : 60.0;
+    for (UIView *sub in self.subviews) {
+        NSString *clsName = NSStringFromClass([sub class]);
+        if (clsName && [clsName containsString:@"PlatterView"]) {
+            CGRect f = sub.frame;
+            if (f.size.height < targetH - 4.0 || f.origin.y != 0.0) {
+                sub.frame = CGRectMake(f.origin.x, 0.0, f.size.width, targetH);
+                [sub setNeedsLayout];
+                [sub layoutIfNeeded];
+            }
+        }
+    }
 }
 
 - (void)ktp_sync {
@@ -1005,7 +1026,14 @@ static BOOL ktp_applyNativeBar(KTPTabBarHandle *handle) {
         for (UIView *item in handle.tabItems) ktp_watchSelection([ktp_controlIn(item) class]);
     }
     bar.handle = handle;
-    if (!CGRectEqualToRect(bar.frame, barView.bounds)) bar.frame = barView.bounds;
+    bar.clipsToBounds = NO;
+    barView.clipsToBounds = NO;
+    CGFloat targetH = MIN(MAX([KTPSettings shared].glassHeight, 52.0), barView.bounds.size.height);
+    CGRect targetFrame = CGRectMake(0.0, 0.0, barView.bounds.size.width, targetH);
+    if (!CGRectEqualToRect(bar.frame, targetFrame)) {
+        bar.frame = targetFrame;
+        [bar setNeedsLayout];
+    }
 
     ktp_clearBarBackground(barView, bar, container, handle.tabItems);
     ktp_saveViewOrigPropsIfNeeded(container);
