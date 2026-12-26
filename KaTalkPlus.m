@@ -1596,7 +1596,12 @@ static void ktp_swizzle(Class cls, SEL origSel, SEL swizSel) {
     Method orig = class_getInstanceMethod(cls, origSel);
     Method swiz = class_getInstanceMethod(cls, swizSel);
     if (!orig || !swiz) return;
-    method_exchangeImplementations(orig, swiz);
+    BOOL didAdd = class_addMethod(cls, origSel, method_getImplementation(swiz), method_getTypeEncoding(swiz));
+    if (didAdd) {
+        class_replaceMethod(cls, swizSel, method_getImplementation(orig), method_getTypeEncoding(orig));
+    } else {
+        method_exchangeImplementations(orig, swiz);
+    }
 }
 
 __attribute__((constructor))
