@@ -2350,38 +2350,39 @@ static void ktp_setNativeBarsHiddenForWindow(UIWindow *window, BOOL hidden, BOOL
     }
 }
 
+// While the pop animation runs, the page under the bar has a different bottom
+// safe area, which squashes the system tab bar. So the bar stays hidden until
+// the animation is over and then fades in at its normal size.
 static void ktp_beginPopToRootTransition(UINavigationController *nav, BOOL animated) {
     UIWindow *win = nav.view.window;
     if (!win) return;
     gKTPPoppingToRoot = YES;
 
+    void (^reveal)(void) = ^{
+        // A chat may have been opened again in the meantime.
+        if (nav.viewControllers.count > 1) return;
+        gKTPPoppingToRoot = NO;
+        for (UIView *bv in gKTPActiveBarViews.allObjects) {
+            if (bv.window != win) continue;
+            KTPNativeTabBar *bar = objc_getAssociatedObject(bv, kKTPNativeBarKey);
+            [bar setNeedsLayout];
+            [bar layoutIfNeeded];
+        }
+        ktp_setNativeBarsHiddenForWindow(win, NO, animated);
+    };
+
     id<UIViewControllerTransitionCoordinator> tc = nav.transitionCoordinator;
     if (tc) {
-        if (gKTPActiveBarViews) {
-            for (UIView *bv in gKTPActiveBarViews.allObjects) {
-                if (!bv || bv.window != win) continue;
-                KTPNativeTabBar *bar = objc_getAssociatedObject(bv, kKTPNativeBarKey);
-                if (!bar) continue;
-                if (bar.hidden) {
-                    bar.alpha = 0.0;
-                    bar.hidden = NO;
-                }
+        [tc animateAlongsideTransition:nil completion:^(id<UIViewControllerTransitionCoordinatorContext> ctx) {
+            if (ctx.isCancelled) { // swipe back was let go: the chat stays open
+                gKTPPoppingToRoot = NO;
+                return;
             }
-        }
-        [tc animateAlongsideTransition:^(id<UIViewControllerTransitionCoordinatorContext> ctx) {
-            ktp_setNativeBarsHiddenForWindow(win, NO, NO);
-        } completion:^(id<UIViewControllerTransitionCoordinatorContext> ctx) {
-            gKTPPoppingToRoot = NO;
-            if (ctx.isCancelled) {
-                ktp_setNativeBarsHiddenForWindow(win, YES, NO);
-            }
+            dispatch_async(dispatch_get_main_queue(), reveal);
         }];
     } else {
-        ktp_setNativeBarsHiddenForWindow(win, NO, animated);
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.20 * NSEC_PER_SEC)),
-                       dispatch_get_main_queue(), ^{
-            gKTPPoppingToRoot = NO;
-        });
+                       dispatch_get_main_queue(), reveal);
     }
 }
 
