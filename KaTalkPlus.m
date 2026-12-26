@@ -909,6 +909,13 @@ static UIControl *ktp_controlIn(UIView *v) {
 
 @implementation KTPNativeTabBar
 
+// The app enlarges the bottom safe area to make room for its own tab bar. Inside
+// that area the system bar gets squashed, so report the device's inset instead.
+- (UIEdgeInsets)safeAreaInsets {
+    UIWindow *window = self.window;
+    return window ? UIEdgeInsetsMake(0.0, 0.0, window.safeAreaInsets.bottom, 0.0) : [super safeAreaInsets];
+}
+
 - (void)ktp_sync {
     KTPTabBarHandle *h = self.handle;
     if (h.tabItems.count != 5) return;
