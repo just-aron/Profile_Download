@@ -277,10 +277,6 @@ static NSArray<UIWindow *> *ktp_allWindows(void) {
 #pragma mark - KTPSettingsViewController
 
 @interface KTPSettingsViewController : UITableViewController
-@property (nonatomic, weak) UILabel *marginValueLabel;
-@property (nonatomic, weak) UILabel *heightValueLabel;
-@property (nonatomic, weak) UISlider *marginSlider;
-@property (nonatomic, weak) UISlider *heightSlider;
 @end
 
 @implementation KTPSettingsViewController
@@ -312,8 +308,8 @@ static NSArray<UIWindow *> *ktp_allWindows(void) {
 }
 
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
-    if (section == 0) return 4;
-    if (section == 1) return 3;
+    if (section == 0) return 3;
+    if (section == 1) return 1;
     if (section == 2) return 5;
     if (section == 3) return 2;
     return 1;
@@ -345,9 +341,6 @@ static NSArray<UIWindow *> *ktp_allWindows(void) {
 }
 
 - (CGFloat)tableView:(UITableView *)tableView heightForRowAtIndexPath:(NSIndexPath *)indexPath {
-    if (indexPath.section == 1 && (indexPath.row == 1 || indexPath.row == 2)) {
-        return 70.0;
-    }
     return 48.0;
 }
 
@@ -365,104 +358,19 @@ static NSArray<UIWindow *> *ktp_allWindows(void) {
     return cell;
 }
 
-- (UITableViewCell *)makeSliderCellWithTitle:(NSString *)title
-                                         min:(float)minVal
-                                         max:(float)maxVal
-                                       value:(float)value
-                                         tag:(NSInteger)tag
-                                    outLabel:(UILabel * __weak *)outLabel
-                                   outSlider:(UISlider * __weak *)outSlider {
-    UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
-    cell.selectionStyle = UITableViewCellSelectionStyleNone;
-
-    UILabel *titleLabel = [[UILabel alloc] init];
-    titleLabel.text = title;
-    titleLabel.font = [UIFont systemFontOfSize:15 weight:UIFontWeightRegular];
-    titleLabel.translatesAutoresizingMaskIntoConstraints = NO;
-
-    UILabel *valLabel = [[UILabel alloc] init];
-    valLabel.text = [NSString stringWithFormat:@"%ld pt", (long)llround(value)];
-    valLabel.font = [UIFont monospacedDigitSystemFontOfSize:14 weight:UIFontWeightMedium];
-    if (@available(iOS 13.0, *)) {
-        valLabel.textColor = [UIColor secondaryLabelColor];
-    } else {
-        valLabel.textColor = [UIColor grayColor];
-    }
-    valLabel.translatesAutoresizingMaskIntoConstraints = NO;
-
-    UISlider *slider = [[UISlider alloc] init];
-    slider.minimumValue = minVal;
-    slider.maximumValue = maxVal;
-    slider.value = value;
-    slider.tag = tag;
-    slider.continuous = YES;
-    [slider addTarget:self action:@selector(sliderChanged:) forControlEvents:UIControlEventValueChanged];
-    slider.translatesAutoresizingMaskIntoConstraints = NO;
-
-    [cell.contentView addSubview:titleLabel];
-    [cell.contentView addSubview:valLabel];
-    [cell.contentView addSubview:slider];
-
-    [NSLayoutConstraint activateConstraints:@[
-        [titleLabel.leadingAnchor constraintEqualToAnchor:cell.contentView.layoutMarginsGuide.leadingAnchor],
-        [titleLabel.topAnchor constraintEqualToAnchor:cell.contentView.topAnchor constant:10.0],
-
-        [valLabel.trailingAnchor constraintEqualToAnchor:cell.contentView.layoutMarginsGuide.trailingAnchor],
-        [valLabel.centerYAnchor constraintEqualToAnchor:titleLabel.centerYAnchor],
-
-        [slider.leadingAnchor constraintEqualToAnchor:cell.contentView.layoutMarginsGuide.leadingAnchor],
-        [slider.trailingAnchor constraintEqualToAnchor:cell.contentView.layoutMarginsGuide.trailingAnchor],
-        [slider.topAnchor constraintEqualToAnchor:titleLabel.bottomAnchor constant:6.0],
-        [slider.bottomAnchor constraintEqualToAnchor:cell.contentView.bottomAnchor constant:-8.0],
-    ]];
-
-    if (outLabel) *outLabel = valLabel;
-    if (outSlider) *outSlider = slider;
-    return cell;
-}
-
 - (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)indexPath {
     KTPSettings *s = [KTPSettings shared];
 
     if (indexPath.section == 0) {
         switch (indexPath.row) {
-            case 0: return [self makeSwitchCellWithTitle:@"기능 활성화" on:s.photoSaverEnabled tag:100];
-            case 1: return [self makeSwitchCellWithTitle:@"한 손가락 길게 누르기 (전체화면)" on:s.oneFingerEnabled tag:101];
-            case 2: return [self makeSwitchCellWithTitle:@"두 손가락 길게 누르기 (화면 스캔)" on:s.twoFingerEnabled tag:102];
+            case 0: return [self makeSwitchCellWithTitle:@"한 손가락 길게 누르기 (전체화면)" on:s.oneFingerEnabled tag:101];
+            case 1: return [self makeSwitchCellWithTitle:@"두 손가락 길게 누르기 (화면 스캔)" on:s.twoFingerEnabled tag:102];
             default: return [self makeSwitchCellWithTitle:@"영상(MP4) 저장 포함" on:s.videoEnabled tag:103];
         }
     }
 
     if (indexPath.section == 1) {
-        if (indexPath.row == 0) {
-            return [self makeSwitchCellWithTitle:@"리퀴드 글래스 적용" on:s.glassTabBarEnabled tag:200];
-        }
-        if (indexPath.row == 1) {
-            UILabel * __weak lbl = nil;
-            UISlider * __weak sld = nil;
-            UITableViewCell *cell = [self makeSliderCellWithTitle:@"좌우 여백"
-                                                              min:6.0f
-                                                              max:28.0f
-                                                            value:(float)s.glassMargin
-                                                              tag:201
-                                                         outLabel:&lbl
-                                                        outSlider:&sld];
-            self.marginValueLabel = lbl;
-            self.marginSlider = sld;
-            return cell;
-        }
-        UILabel * __weak lbl = nil;
-        UISlider * __weak sld = nil;
-        UITableViewCell *cell = [self makeSliderCellWithTitle:@"캡슐 높이"
-                                                          min:48.0f
-                                                          max:68.0f
-                                                        value:(float)s.glassHeight
-                                                          tag:202
-                                                     outLabel:&lbl
-                                                    outSlider:&sld];
-        self.heightValueLabel = lbl;
-        self.heightSlider = sld;
-        return cell;
+        return [self makeSwitchCellWithTitle:@"리퀴드 글래스 적용" on:s.glassTabBarEnabled tag:200];
     }
 
     if (indexPath.section == 2) {
@@ -510,7 +418,6 @@ static NSArray<UIWindow *> *ktp_allWindows(void) {
 - (void)switchChanged:(UISwitch *)sender {
     KTPSettings *s = [KTPSettings shared];
     switch (sender.tag) {
-        case 100: s.photoSaverEnabled = sender.isOn; break;
         case 101: s.oneFingerEnabled = sender.isOn; break;
         case 102: s.twoFingerEnabled = sender.isOn; break;
         case 103: s.videoEnabled = sender.isOn; break;
@@ -522,18 +429,6 @@ static NSArray<UIWindow *> *ktp_allWindows(void) {
         case 400: s.adBlockEnabled = sender.isOn; break;
         case 401: s.hideCommunity = sender.isOn; break;
         default: break;
-    }
-}
-
-- (void)sliderChanged:(UISlider *)sender {
-    KTPSettings *s = [KTPSettings shared];
-    CGFloat rounded = (CGFloat)llround(sender.value);
-    if (sender.tag == 201) {
-        self.marginValueLabel.text = [NSString stringWithFormat:@"%ld pt", (long)llround(rounded)];
-        s.glassMargin = rounded;
-    } else if (sender.tag == 202) {
-        self.heightValueLabel.text = [NSString stringWithFormat:@"%ld pt", (long)llround(rounded)];
-        s.glassHeight = rounded;
     }
 }
 
@@ -895,7 +790,9 @@ static void ktp_applyTabVisibilityToHandle(KTPTabBarHandle *handle) {
 // the system renders Liquid Glass; taps are forwarded to the app's own buttons.
 @interface KTPNativeTabBar : UITabBar <UITabBarDelegate>
 @property (nonatomic, weak) KTPTabBarHandle *handle;
+@property (nonatomic, strong) NSTimer *badgeTimer;
 - (void)ktp_sync;
+- (void)ktp_syncBadges;
 @end
 
 static UIControl *ktp_controlIn(UIView *v) {
@@ -907,7 +804,91 @@ static UIControl *ktp_controlIn(UIView *v) {
     return nil;
 }
 
+static BOOL ktp_isVisibleWithinRoot(UIView *v, UIView *root) {
+    UIView *cur = v;
+    while (cur && cur != root) {
+        if (cur.hidden || cur.alpha < 0.05) return NO;
+        cur = cur.superview;
+    }
+    return YES;
+}
+
+static void ktp_findBadgeInView(UIView *v, UIView *root, NSString **outText, BOOL *outHasDot) {
+    if (!v || v.hidden || v.alpha < 0.05) return;
+    if (*outText) return;
+
+    if ([v isKindOfClass:[UILabel class]] && !CGRectIsEmpty(v.bounds) && ktp_isVisibleWithinRoot(v, root)) {
+        UILabel *lbl = (UILabel *)v;
+        NSString *txt = [lbl.text stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+        if (txt.length >= 1 && txt.length <= 5) {
+            unichar ch = [txt characterAtIndex:0];
+            if ((ch >= '0' && ch <= '9') || [txt isEqualToString:@"N"]) {
+                *outText = txt;
+                return;
+            }
+        }
+    }
+
+    if (!*outHasDot && v.backgroundColor && ktp_isVisibleWithinRoot(v, root)) {
+        CGFloat w = v.bounds.size.width;
+        CGFloat h = v.bounds.size.height;
+        if (w >= 3.0 && w <= 12.0 && h >= 3.0 && h <= 12.0 && fabs(w - h) <= 2.5) {
+            CGFloat r = 0, g = 0, b = 0, a = 0;
+            if ([v.backgroundColor getRed:&r green:&g blue:&b alpha:&a]) {
+                if (a > 0.5 && r > 0.70 && g < 0.45 && b < 0.45) {
+                    *outHasDot = YES;
+                }
+            }
+        }
+    }
+
+    for (UIView *sub in v.subviews) {
+        ktp_findBadgeInView(sub, root, outText, outHasDot);
+        if (*outText) return;
+    }
+}
+
+static NSString *ktp_badgeValueForTabItem(UIView *tabItem) {
+    if (!tabItem) return nil;
+    NSString *badgeText = nil;
+    BOOL hasDot = NO;
+    ktp_findBadgeInView(tabItem, tabItem, &badgeText, &hasDot);
+    if (badgeText.length > 0) return badgeText;
+    if (hasDot) return @"";
+    return nil;
+}
+
 @implementation KTPNativeTabBar
+
+- (void)dealloc {
+    [self.badgeTimer invalidate];
+    self.badgeTimer = nil;
+}
+
+- (void)willMoveToWindow:(UIWindow *)newWindow {
+    [super willMoveToWindow:newWindow];
+    if (!newWindow) {
+        [self.badgeTimer invalidate];
+        self.badgeTimer = nil;
+    } else if (!self.badgeTimer) {
+        __weak typeof(self) weakSelf = self;
+        self.badgeTimer = [NSTimer scheduledTimerWithTimeInterval:1.0
+                                                          repeats:YES
+                                                            block:^(NSTimer * _Nonnull timer) {
+            [weakSelf ktp_syncBadges];
+        }];
+    }
+}
+
+- (void)ktp_syncBadges {
+    if (!self.window || self.hidden || self.handle.tabItems.count != 5) return;
+    for (UITabBarItem *item in self.items) {
+        NSString *badge = ktp_badgeValueForTabItem(self.handle.tabItems[item.tag]);
+        if (!(item.badgeValue == badge || [item.badgeValue isEqualToString:badge])) {
+            item.badgeValue = badge;
+        }
+    }
+}
 
 - (void)ktp_sync {
     KTPTabBarHandle *h = self.handle;
@@ -939,6 +920,8 @@ static UIControl *ktp_controlIn(UIView *v) {
             break;
         }
     }
+
+    [self ktp_syncBadges];
 }
 
 - (void)tabBar:(UITabBar *)tabBar didSelectItem:(UITabBarItem *)item {
@@ -1677,7 +1660,7 @@ shouldRecognizeSimultaneouslyWithGestureRecognizer:(UIGestureRecognizer *)otherG
     }
 
     KTPSettings *s = [KTPSettings shared];
-    if (!s.photoSaverEnabled || !s.oneFingerEnabled) return;
+    if (!s.oneFingerEnabled) return;
 
     UIViewController *topVC = ktp_topViewControllerInWindow(window);
     if (!topVC || [topVC isKindOfClass:[UIAlertController class]]) return;
@@ -1710,7 +1693,7 @@ shouldRecognizeSimultaneouslyWithGestureRecognizer:(UIGestureRecognizer *)otherG
 - (void)handleTwoFingerLongPress:(UILongPressGestureRecognizer *)gr {
     if (gr.state != UIGestureRecognizerStateBegan) return;
     KTPSettings *s = [KTPSettings shared];
-    if (!s.photoSaverEnabled || !s.twoFingerEnabled) return;
+    if (!s.twoFingerEnabled) return;
     if (![gr.view isKindOfClass:[UIWindow class]]) return;
 
     UIWindow *window = (UIWindow *)gr.view;
@@ -2140,8 +2123,13 @@ didFinishSavingWithError:(NSError *)error
     NSString *msg = error
         ? [NSString stringWithFormat:@"저장 실패: %@", error.localizedDescription ?: @"알 수 없는 오류"]
         : @"사진첩에 저장되었습니다";
+    BOOL isError = (error != nil);
     dispatch_async(dispatch_get_main_queue(), ^{
-        [self showToast:msg isError:(error != nil) inWindow:window];
+        if (@available(iOS 10.0, *)) {
+            UINotificationFeedbackGenerator *gen = [[UINotificationFeedbackGenerator alloc] init];
+            [gen notificationOccurred:isError ? UINotificationFeedbackTypeError : UINotificationFeedbackTypeSuccess];
+        }
+        [self showToast:msg isError:isError inWindow:window];
     });
 }
 
@@ -2155,8 +2143,13 @@ didFinishSavingWithError:(NSError *)error
     NSString *msg = error
         ? [NSString stringWithFormat:@"영상 저장 실패: %@", error.localizedDescription ?: @"알 수 없는 오류"]
         : @"영상이 사진첩에 저장되었습니다";
+    BOOL isError = (error != nil);
     dispatch_async(dispatch_get_main_queue(), ^{
-        [self showToast:msg isError:(error != nil) inWindow:window];
+        if (@available(iOS 10.0, *)) {
+            UINotificationFeedbackGenerator *gen = [[UINotificationFeedbackGenerator alloc] init];
+            [gen notificationOccurred:isError ? UINotificationFeedbackTypeError : UINotificationFeedbackTypeSuccess];
+        }
+        [self showToast:msg isError:isError inWindow:window];
     });
 }
 
