@@ -1012,26 +1012,27 @@ static BOOL ktp_applyNativeBar(KTPTabBarHandle *handle) {
 
     CGRect barRectInHost = [barView convertRect:barView.bounds toView:hostView];
     BOOL shouldHide = (barView.hidden ||
-                       barView.alpha < 0.05 ||
                        !barView.window ||
                        CGRectIsEmpty(barRectInHost) ||
-                       CGRectGetMinY(barRectInHost) >= hostView.bounds.size.height - 10.0);
-    bar.hidden = shouldHide;
+                       CGRectGetMinY(barRectInHost) >= hostView.bounds.size.height - 10.0 ||
+                       CGRectGetMaxX(barRectInHost) <= 0.0 ||
+                       CGRectGetMinX(barRectInHost) >= hostView.bounds.size.width);
 
-    if (!shouldHide) {
-        CGFloat safeBottom = window.safeAreaInsets.bottom;
-        CGFloat naturalH = [bar sizeThatFits:CGSizeMake(barRectInHost.size.width, 0.0)].height;
-        CGFloat barTotalH = MAX(naturalH, 62.0 + safeBottom);
-        CGRect targetFrame = CGRectMake(barRectInHost.origin.x,
-                                        CGRectGetMaxY(barRectInHost) - barTotalH,
-                                        barRectInHost.size.width,
-                                        barTotalH);
-        if (!CGRectEqualToRect(bar.frame, targetFrame)) {
-            bar.frame = targetFrame;
-        }
-        if (hostView.subviews.lastObject != bar) {
-            [hostView bringSubviewToFront:bar];
-        }
+    CGFloat safeBottom = window.safeAreaInsets.bottom;
+    CGFloat naturalH = [bar sizeThatFits:CGSizeMake(barRectInHost.size.width, 0.0)].height;
+    CGFloat barTotalH = MAX(naturalH, 62.0 + safeBottom);
+    CGRect targetFrame = CGRectMake(barRectInHost.origin.x,
+                                    CGRectGetMaxY(barRectInHost) - barTotalH,
+                                    barRectInHost.size.width,
+                                    barTotalH);
+    if (!CGRectEqualToRect(bar.frame, targetFrame)) {
+        bar.frame = targetFrame;
+    }
+
+    bar.alpha = barView.alpha;
+    bar.hidden = shouldHide;
+    if (!shouldHide && hostView.subviews.lastObject != bar) {
+        [hostView bringSubviewToFront:bar];
     }
 
     ktp_clearBarBackground(barView, nil, container, handle.tabItems);
@@ -1218,6 +1219,60 @@ static void ktp_swizzleBarLayoutSubviewsIfCustom(Class cls) {
         IMP newAlphaIMP = imp_implementationWithBlock(alphaBlock);
         if (!class_addMethod(cls, alphaSel, newAlphaIMP, alphaTypes)) {
             method_setImplementation(alphaMethod, newAlphaIMP);
+        }
+    }
+
+    SEL frameSel = @selector(setFrame:);
+    Method frameMethod = class_getInstanceMethod(cls, frameSel);
+    if (frameMethod) {
+        IMP origFrameIMP = method_getImplementation(frameMethod);
+        const char *frameTypes = method_getTypeEncoding(frameMethod);
+        id frameBlock = ^(UIView *selfView, CGRect frame) {
+            ((void (*)(id, SEL, CGRect))origFrameIMP)(selfView, frameSel, frame);
+            KTPTabBarHandle *h = objc_getAssociatedObject(selfView, kKTPBarHandleKey);
+            if (h) {
+                ktp_applyAllToHandle(h);
+            }
+        };
+        IMP newFrameIMP = imp_implementationWithBlock(frameBlock);
+        if (!class_addMethod(cls, frameSel, newFrameIMP, frameTypes)) {
+            method_setImplementation(frameMethod, newFrameIMP);
+        }
+    }
+
+    SEL centerSel = @selector(setCenter:);
+    Method centerMethod = class_getInstanceMethod(cls, centerSel);
+    if (centerMethod) {
+        IMP origCenterIMP = method_getImplementation(centerMethod);
+        const char *centerTypes = method_getTypeEncoding(centerMethod);
+        id centerBlock = ^(UIView *selfView, CGPoint center) {
+            ((void (*)(id, SEL, CGPoint))origCenterIMP)(selfView, centerSel, center);
+            KTPTabBarHandle *h = objc_getAssociatedObject(selfView, kKTPBarHandleKey);
+            if (h) {
+                ktp_applyAllToHandle(h);
+            }
+        };
+        IMP newCenterIMP = imp_implementationWithBlock(centerBlock);
+        if (!class_addMethod(cls, centerSel, newCenterIMP, centerTypes)) {
+            method_setImplementation(centerMethod, newCenterIMP);
+        }
+    }
+
+    SEL xformSel = @selector(setTransform:);
+    Method xformMethod = class_getInstanceMethod(cls, xformSel);
+    if (xformMethod) {
+        IMP origXformIMP = method_getImplementation(xformMethod);
+        const char *xformTypes = method_getTypeEncoding(xformMethod);
+        id xformBlock = ^(UIView *selfView, CGAffineTransform transform) {
+            ((void (*)(id, SEL, CGAffineTransform))origXformIMP)(selfView, xformSel, transform);
+            KTPTabBarHandle *h = objc_getAssociatedObject(selfView, kKTPBarHandleKey);
+            if (h) {
+                ktp_applyAllToHandle(h);
+            }
+        };
+        IMP newXformIMP = imp_implementationWithBlock(xformBlock);
+        if (!class_addMethod(cls, xformSel, newXformIMP, xformTypes)) {
+            method_setImplementation(xformMethod, newXformIMP);
         }
     }
 }
@@ -2198,6 +2253,87 @@ didFinishSavingWithError:(NSError *)error
 
 @end
 
+#pragma mark - Navigation Transition Sync
+
+static void ktp_setNativeBarsHiddenForWindow(UIWindow *window, BOOL hidden, BOOL animated) {
+    if (!window || !gKTPActiveBarViews) return;
+    for (UIView *bv in gKTPActiveBarViews.allObjects) {
+        if (!bv || bv.window != window) continue;
+        KTPNativeTabBar *bar = objc_getAssociatedObject(bv, kKTPNativeBarKey);
+        if (!bar) continue;
+        if (!hidden) {
+            bar.hidden = NO;
+        }
+        void (^apply)(void) = ^{
+            bar.alpha = hidden ? 0.0 : 1.0;
+        };
+        void (^done)(BOOL) = ^(BOOL finished) {
+            if (hidden && bar.alpha <= 0.01) {
+                bar.hidden = YES;
+            }
+        };
+        if (animated) {
+            [UIView animateWithDuration:0.18 animations:apply completion:done];
+        } else {
+            apply();
+            done(YES);
+        }
+    }
+}
+
+@implementation UINavigationController (KaTalkPlusTransitions)
+
+- (void)ktp_pushViewController:(UIViewController *)viewController animated:(BOOL)animated {
+    if (self.presentingViewController == nil && viewController.hidesBottomBarWhenPushed) {
+        ktp_setNativeBarsHiddenForWindow(self.view.window, YES, animated);
+    }
+    [self ktp_pushViewController:viewController animated:animated];
+}
+
+- (UIViewController *)ktp_popViewControllerAnimated:(BOOL)animated {
+    BOOL returningToRoot = (self.presentingViewController == nil && self.viewControllers.count <= 2);
+    UIWindow *win = self.view.window;
+    UIViewController *popped = [self ktp_popViewControllerAnimated:animated];
+    if (returningToRoot && popped) {
+        id<UIViewControllerTransitionCoordinator> tc = self.transitionCoordinator;
+        if (tc) {
+            [tc animateAlongsideTransition:^(id<UIViewControllerTransitionCoordinatorContext> ctx) {
+                ktp_setNativeBarsHiddenForWindow(win, NO, NO);
+            } completion:^(id<UIViewControllerTransitionCoordinatorContext> ctx) {
+                if (ctx.isCancelled) {
+                    ktp_setNativeBarsHiddenForWindow(win, YES, NO);
+                }
+            }];
+        } else {
+            ktp_setNativeBarsHiddenForWindow(win, NO, animated);
+        }
+    }
+    return popped;
+}
+
+- (NSArray<UIViewController *> *)ktp_popToRootViewControllerAnimated:(BOOL)animated {
+    BOOL returningToRoot = (self.presentingViewController == nil && self.viewControllers.count > 1);
+    UIWindow *win = self.view.window;
+    NSArray<UIViewController *> *popped = [self ktp_popToRootViewControllerAnimated:animated];
+    if (returningToRoot && popped.count > 0) {
+        id<UIViewControllerTransitionCoordinator> tc = self.transitionCoordinator;
+        if (tc) {
+            [tc animateAlongsideTransition:^(id<UIViewControllerTransitionCoordinatorContext> ctx) {
+                ktp_setNativeBarsHiddenForWindow(win, NO, NO);
+            } completion:^(id<UIViewControllerTransitionCoordinatorContext> ctx) {
+                if (ctx.isCancelled) {
+                    ktp_setNativeBarsHiddenForWindow(win, YES, NO);
+                }
+            }];
+        } else {
+            ktp_setNativeBarsHiddenForWindow(win, NO, animated);
+        }
+    }
+    return popped;
+}
+
+@end
+
 #pragma mark - Entry Point
 
 static void ktp_swizzle(Class cls, SEL origSel, SEL swizSel) {
@@ -2219,6 +2355,10 @@ static void ktp_init(void) {
         Class tbCls = [UITabBar class];
         ktp_swizzle(tbCls, @selector(layoutSubviews), @selector(ktp_layoutSubviews));
         ktp_swizzle(tbCls, @selector(didMoveToWindow), @selector(ktp_didMoveToWindow));
+        Class navCls = [UINavigationController class];
+        ktp_swizzle(navCls, @selector(pushViewController:animated:), @selector(ktp_pushViewController:animated:));
+        ktp_swizzle(navCls, @selector(popViewControllerAnimated:), @selector(ktp_popViewControllerAnimated:));
+        ktp_swizzle(navCls, @selector(popToRootViewControllerAnimated:), @selector(ktp_popToRootViewControllerAnimated:));
         [[KTPMediaSaver shared] start];
     });
 }
