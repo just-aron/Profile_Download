@@ -119,7 +119,7 @@ static NSArray<UIWindow *> *ktp_allWindows(void) {
             kKTPKeyVideoEnabled: @YES,
             kKTPKeyGlassTabBarEnabled: @YES,
             kKTPKeyGlassMargin: @(14.0),
-            kKTPKeyGlassHeight: @(54.0),
+            kKTPKeyGlassHeight: @(62.0),
             kKTPKeyShowTabChats: @YES,
             kKTPKeyShowTabOpenChats: @YES,
             kKTPKeyShowTabShopping: @YES,
@@ -187,10 +187,10 @@ static NSArray<UIWindow *> *ktp_allWindows(void) {
 
 - (CGFloat)glassHeight {
     double v = [[NSUserDefaults standardUserDefaults] doubleForKey:kKTPKeyGlassHeight];
-    return (CGFloat)MIN(64.0, MAX(48.0, v));
+    return (CGFloat)MIN(68.0, MAX(56.0, v));
 }
 - (void)setGlassHeight:(CGFloat)val {
-    CGFloat clamped = MIN(64.0, MAX(48.0, val));
+    CGFloat clamped = MIN(68.0, MAX(56.0, val));
     [[NSUserDefaults standardUserDefaults] setDouble:(double)clamped forKey:kKTPKeyGlassHeight];
     [self postChange];
 }
@@ -262,7 +262,7 @@ static NSArray<UIWindow *> *ktp_allWindows(void) {
     [ud setBool:YES forKey:kKTPKeyVideoEnabled];
     [ud setBool:YES forKey:kKTPKeyGlassTabBarEnabled];
     [ud setDouble:14.0 forKey:kKTPKeyGlassMargin];
-    [ud setDouble:54.0 forKey:kKTPKeyGlassHeight];
+    [ud setDouble:62.0 forKey:kKTPKeyGlassHeight];
     [ud setBool:YES forKey:kKTPKeyShowTabChats];
     [ud setBool:YES forKey:kKTPKeyShowTabOpenChats];
     [ud setBool:YES forKey:kKTPKeyShowTabShopping];
@@ -454,8 +454,8 @@ static NSArray<UIWindow *> *ktp_allWindows(void) {
         UILabel * __weak lbl = nil;
         UISlider * __weak sld = nil;
         UITableViewCell *cell = [self makeSliderCellWithTitle:@"캡슐 높이"
-                                                          min:48.0f
-                                                          max:64.0f
+                                                          min:56.0f
+                                                          max:68.0f
                                                         value:(float)s.glassHeight
                                                           tag:202
                                                      outLabel:&lbl
@@ -917,13 +917,13 @@ static UIControl *ktp_controlIn(UIView *v) {
 }
 
 - (CGSize)sizeThatFits:(CGSize)size {
-    CGFloat h = (self.bounds.size.height > 0.0) ? self.bounds.size.height : 60.0;
+    CGFloat h = MAX(62.0, self.bounds.size.height);
     return CGSizeMake(size.width, h);
 }
 
 - (void)layoutSubviews {
     [super layoutSubviews];
-    CGFloat targetH = (self.bounds.size.height >= 48.0) ? self.bounds.size.height : 60.0;
+    CGFloat targetH = MAX(62.0, self.bounds.size.height);
     for (UIView *sub in self.subviews) {
         NSString *clsName = NSStringFromClass([sub class]);
         if (clsName && [clsName containsString:@"PlatterView"]) {
@@ -1028,7 +1028,7 @@ static BOOL ktp_applyNativeBar(KTPTabBarHandle *handle) {
     bar.handle = handle;
     bar.clipsToBounds = NO;
     barView.clipsToBounds = NO;
-    CGFloat targetH = MIN(MAX([KTPSettings shared].glassHeight, 52.0), barView.bounds.size.height);
+    CGFloat targetH = MIN(MAX([KTPSettings shared].glassHeight, 62.0), barView.bounds.size.height);
     CGRect targetFrame = CGRectMake(0.0, 0.0, barView.bounds.size.width, targetH);
     if (!CGRectEqualToRect(bar.frame, targetFrame)) {
         bar.frame = targetFrame;
