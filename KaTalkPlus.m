@@ -1045,6 +1045,16 @@ static BOOL ktp_isTabNavPushedInWindow(UIWindow *window) {
     return ktp_hasPushedNavInController(window.rootViewController);
 }
 
+// Puts the bar at the bottom of host, adding it there first if needed.
+static void ktp_placeNativeBar(UIView *bar, UIView *host) {
+    if (bar.superview != host) [host addSubview:bar];
+    CGFloat safeBottom = host.window.safeAreaInsets.bottom;
+    CGFloat naturalH = [bar sizeThatFits:CGSizeMake(host.bounds.size.width, 0.0)].height;
+    CGFloat barTotalH = MAX(naturalH, 62.0 + safeBottom);
+    CGRect frame = CGRectMake(0.0, host.bounds.size.height - barTotalH, host.bounds.size.width, barTotalH);
+    if (!CGRectEqualToRect(bar.frame, frame)) bar.frame = frame;
+}
+
 static BOOL ktp_applyNativeBar(KTPTabBarHandle *handle) {
     UIView *barView = handle.barView;
     UIView *container = handle.itemsContainer;
@@ -1076,20 +1086,8 @@ static BOOL ktp_applyNativeBar(KTPTabBarHandle *handle) {
         for (UIView *item in handle.tabItems) ktp_watchSelection([ktp_controlIn(item) class]);
     }
     bar.handle = handle;
-    if (bar.superview != hostView) {
-        [hostView addSubview:bar];
-    }
-
-    CGFloat safeBottom = window.safeAreaInsets.bottom;
-    CGFloat naturalH = [bar sizeThatFits:CGSizeMake(hostView.bounds.size.width, 0.0)].height;
-    CGFloat barTotalH = MAX(naturalH, 62.0 + safeBottom);
-    CGRect targetFrame = CGRectMake(0.0,
-                                    hostView.bounds.size.height - barTotalH,
-                                    hostView.bounds.size.width,
-                                    barTotalH);
-    if (!CGRectEqualToRect(bar.frame, targetFrame)) {
-        bar.frame = targetFrame;
-    }
+    // During a pop the bar sits in the window; leave it there until it is over.
+    if (!gKTPPoppingToRoot) ktp_placeNativeBar(bar, hostView);
 
     BOOL shouldHide = gKTPPoppingToRoot
         ? NO
@@ -1099,7 +1097,7 @@ static BOOL ktp_applyNativeBar(KTPTabBarHandle *handle) {
         bar.alpha = shouldHide ? 0.0 : barView.alpha;
         bar.hidden = shouldHide;
     }
-    if (!shouldHide && hostView.subviews.lastObject != bar) {
+    if (!shouldHide && !gKTPPoppingToRoot && hostView.subviews.lastObject != bar) {
         [hostView bringSubviewToFront:bar];
     }
 
@@ -2350,39 +2348,63 @@ static void ktp_setNativeBarsHiddenForWindow(UIWindow *window, BOOL hidden, BOOL
     }
 }
 
-// While the pop animation runs, the page under the bar has a different bottom
-// safe area, which squashes the system tab bar. So the bar stays hidden until
-// the animation is over and then fades in at its normal size.
+// While the pop animation runs, the page that normally holds the bar has a
+// different bottom safe area, which squashes the system tab bar. So the bar
+// moves to the window for the animation and fades in alongside it, then goes
+// back to its usual place.
 static void ktp_beginPopToRootTransition(UINavigationController *nav, BOOL animated) {
     UIWindow *win = nav.view.window;
     if (!win) return;
     gKTPPoppingToRoot = YES;
 
-    void (^reveal)(void) = ^{
-        // A chat may have been opened again in the meantime.
-        if (nav.viewControllers.count > 1) return;
-        gKTPPoppingToRoot = NO;
-        for (UIView *bv in gKTPActiveBarViews.allObjects) {
-            if (bv.window != win) continue;
-            KTPNativeTabBar *bar = objc_getAssociatedObject(bv, kKTPNativeBarKey);
-            [bar setNeedsLayout];
+    NSMutableArray<UIView *> *barViews = [NSMutableArray array];
+    NSMutableArray<KTPNativeTabBar *> *bars = [NSMutableArray array];
+    for (UIView *bv in gKTPActiveBarViews.allObjects) {
+        if (bv.window != win) continue;
+        KTPNativeTabBar *bar = objc_getAssociatedObject(bv, kKTPNativeBarKey);
+        if (!bar) continue;
+        [UIView performWithoutAnimation:^{
+            bar.alpha = 0.0;
+            bar.hidden = NO;
+            ktp_placeNativeBar(bar, win);
             [bar layoutIfNeeded];
+        }];
+        [barViews addObject:bv];
+        [bars addObject:bar];
+    }
+
+    void (^fadeIn)(void) = ^{
+        for (KTPNativeTabBar *bar in bars) bar.alpha = 1.0;
+    };
+    void (^settle)(BOOL) = ^(BOOL cancelled) {
+        // A chat may have been opened again in the meantime.
+        if (!cancelled && nav.viewControllers.count > 1) return;
+        gKTPPoppingToRoot = NO;
+        for (NSUInteger i = 0; i < bars.count; i++) {
+            KTPNativeTabBar *bar = bars[i];
+            UIView *host = ktp_nativeBarHostForBarView(barViews[i]);
+            [UIView performWithoutAnimation:^{
+                if (host) ktp_placeNativeBar(bar, host);
+                [bar layoutIfNeeded];
+            }];
+            // A cancelled swipe back leaves the chat on screen.
+            bar.alpha = cancelled ? 0.0 : 1.0;
+            bar.hidden = cancelled;
         }
-        ktp_setNativeBarsHiddenForWindow(win, NO, animated);
     };
 
     id<UIViewControllerTransitionCoordinator> tc = nav.transitionCoordinator;
     if (tc) {
-        [tc animateAlongsideTransition:nil completion:^(id<UIViewControllerTransitionCoordinatorContext> ctx) {
-            if (ctx.isCancelled) { // swipe back was let go: the chat stays open
-                gKTPPoppingToRoot = NO;
-                return;
-            }
-            dispatch_async(dispatch_get_main_queue(), reveal);
+        // The window is outside the transition's container, so name it here.
+        [tc animateAlongsideTransitionInView:win
+                                   animation:^(id<UIViewControllerTransitionCoordinatorContext> ctx) { fadeIn(); }
+                                  completion:^(id<UIViewControllerTransitionCoordinatorContext> ctx) {
+            BOOL cancelled = ctx.isCancelled;
+            dispatch_async(dispatch_get_main_queue(), ^{ settle(cancelled); });
         }];
     } else {
-        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.20 * NSEC_PER_SEC)),
-                       dispatch_get_main_queue(), reveal);
+        [UIView animateWithDuration:animated ? 0.20 : 0.0 animations:fadeIn
+                         completion:^(BOOL finished) { settle(NO); }];
     }
 }
 
