@@ -1,4 +1,4 @@
-name: Build ProfilePhotoSaver.dylib
+name: Build KaTalkPlus.dylib
 
 on:
   push:
@@ -11,7 +11,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Compile ARM64 dylib
+      - name: Compile KaTalkPlus.dylib
         run: |
           xcrun --sdk iphoneos clang \
             -arch arm64 \
@@ -19,17 +19,20 @@ jobs:
             -dynamiclib \
             -fobjc-arc \
             -O2 \
-            -install_name @rpath/ProfilePhotoSaver.dylib \
+            -install_name @rpath/KaTalkPlus.dylib \
             -framework UIKit \
             -framework Foundation \
             -framework CoreGraphics \
-            -o ProfilePhotoSaver.dylib \
-            ProfilePhotoSaver.m
-          file ProfilePhotoSaver.dylib
-          otool -L ProfilePhotoSaver.dylib
+            -framework QuartzCore \
+            -framework AVFoundation \
+            -framework CoreMedia \
+            -o KaTalkPlus.dylib \
+            KaTalkPlus.m
+          file KaTalkPlus.dylib
+          otool -L KaTalkPlus.dylib
 
-      - name: Upload dylib artifact
+      - name: Upload KaTalkPlus artifact
         uses: actions/upload-artifact@v4
         with:
-          name: ProfilePhotoSaver-dylib
-          path: ProfilePhotoSaver.dylib
+          name: KaTalkPlus-dylib
+          path: KaTalkPlus.dylib
