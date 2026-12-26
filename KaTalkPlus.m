@@ -20,6 +20,8 @@ static NSString * const kKTPKeyShowTabChats = @"ktp_tab_show_chats";
 static NSString * const kKTPKeyShowTabOpenChats = @"ktp_tab_show_openchats";
 static NSString * const kKTPKeyShowTabShopping = @"ktp_tab_show_shopping";
 static NSString * const kKTPKeyShowTabMore = @"ktp_tab_show_more";
+static NSString * const kKTPKeyAdBlockEnabled = @"ktp_adblock_enabled"; // also read by AdBlock.c
+static NSString * const kKTPKeyHideCommunity = @"ktp_hide_community";  // also read by AdBlock.c
 
 static const void *kKTPWindowInstalledKey = &kKTPWindowInstalledKey;
 static const void *kKTPBarShadowViewKey = &kKTPBarShadowViewKey;
@@ -88,6 +90,8 @@ static NSArray<UIWindow *> *ktp_allWindows(void) {
 @property (nonatomic, assign) BOOL showTabOpenChats;
 @property (nonatomic, assign) BOOL showTabShopping;
 @property (nonatomic, assign) BOOL showTabMore;
+@property (nonatomic, assign) BOOL adBlockEnabled;
+@property (nonatomic, assign) BOOL hideCommunity;
 + (instancetype)shared;
 - (BOOL)isTabVisibleAtIndex:(NSInteger)idx;
 - (void)resetDefaults;
@@ -119,6 +123,8 @@ static NSArray<UIWindow *> *ktp_allWindows(void) {
             kKTPKeyShowTabOpenChats: @YES,
             kKTPKeyShowTabShopping: @YES,
             kKTPKeyShowTabMore: @YES,
+            kKTPKeyAdBlockEnabled: @YES,
+            kKTPKeyHideCommunity: @NO,
         }];
     }
     return self;
@@ -220,6 +226,22 @@ static NSArray<UIWindow *> *ktp_allWindows(void) {
     [self postChange];
 }
 
+- (BOOL)adBlockEnabled {
+    return [[NSUserDefaults standardUserDefaults] boolForKey:kKTPKeyAdBlockEnabled];
+}
+- (void)setAdBlockEnabled:(BOOL)val {
+    [[NSUserDefaults standardUserDefaults] setBool:val forKey:kKTPKeyAdBlockEnabled];
+    [self postChange];
+}
+
+- (BOOL)hideCommunity {
+    return [[NSUserDefaults standardUserDefaults] boolForKey:kKTPKeyHideCommunity];
+}
+- (void)setHideCommunity:(BOOL)val {
+    [[NSUserDefaults standardUserDefaults] setBool:val forKey:kKTPKeyHideCommunity];
+    [self postChange];
+}
+
 - (BOOL)isTabVisibleAtIndex:(NSInteger)idx {
     switch (idx) {
         case 0: return YES;
@@ -244,6 +266,8 @@ static NSArray<UIWindow *> *ktp_allWindows(void) {
     [ud setBool:YES forKey:kKTPKeyShowTabOpenChats];
     [ud setBool:YES forKey:kKTPKeyShowTabShopping];
     [ud setBool:YES forKey:kKTPKeyShowTabMore];
+    [ud setBool:YES forKey:kKTPKeyAdBlockEnabled];
+    [ud setBool:NO forKey:kKTPKeyHideCommunity];
     [self postChange];
 }
 
@@ -283,13 +307,14 @@ static NSArray<UIWindow *> *ktp_allWindows(void) {
 }
 
 - (NSInteger)numberOfSectionsInTableView:(UITableView *)tableView {
-    return 4;
+    return 5;
 }
 
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
     if (section == 0) return 4;
     if (section == 1) return 3;
     if (section == 2) return 5;
+    if (section == 3) return 2;
     return 1;
 }
 
@@ -297,6 +322,7 @@ static NSArray<UIWindow *> *ktp_allWindows(void) {
     if (section == 0) return @"프로필 사진 · 영상 저장";
     if (section == 1) return @"리퀴드 글래스 탭바";
     if (section == 2) return @"탭바 항목 표시";
+    if (section == 3) return @"광고 · 추천";
     return @"초기화";
 }
 
@@ -308,6 +334,9 @@ static NSArray<UIWindow *> *ktp_allWindows(void) {
         return @"원하는 탭만 선택해 표시할 수 있으며, 변경 즉시 반영됩니다.";
     }
     if (section == 3) {
+        return @"광고 배너와 오픈채팅 탭의 '지금 뜨는 커뮤니티'를 숨깁니다. 변경 후 앱을 완전히 종료했다가 다시 실행해야 적용됩니다.";
+    }
+    if (section == 4) {
         return [NSString stringWithFormat:@"홈 탭 길게 누르기 또는 화면 아무 곳이나 세 손가락 길게 누르기로 이 설정을 열 수 있습니다.\n감지된 탭바: %@",
                 gKTPLastDetectedSummary ?: @"없음"];
     }
@@ -451,6 +480,13 @@ static NSArray<UIWindow *> *ktp_allWindows(void) {
         }
     }
 
+    if (indexPath.section == 3) {
+        if (indexPath.row == 1) {
+            return [self makeSwitchCellWithTitle:@"지금 뜨는 커뮤니티 숨기기" on:s.hideCommunity tag:401];
+        }
+        return [self makeSwitchCellWithTitle:@"광고 제거" on:s.adBlockEnabled tag:400];
+    }
+
     UITableViewCell *resetCell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
     resetCell.textLabel.text = @"기본값으로 초기화";
     resetCell.textLabel.textAlignment = NSTextAlignmentCenter;
@@ -464,7 +500,7 @@ static NSArray<UIWindow *> *ktp_allWindows(void) {
 
 - (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
     [tableView deselectRowAtIndexPath:indexPath animated:YES];
-    if (indexPath.section == 3 && indexPath.row == 0) {
+    if (indexPath.section == 4 && indexPath.row == 0) {
         [[KTPSettings shared] resetDefaults];
         [self.tableView reloadData];
     }
@@ -482,6 +518,8 @@ static NSArray<UIWindow *> *ktp_allWindows(void) {
         case 302: s.showTabOpenChats = sender.isOn; break;
         case 303: s.showTabShopping = sender.isOn; break;
         case 304: s.showTabMore = sender.isOn; break;
+        case 400: s.adBlockEnabled = sender.isOn; break;
+        case 401: s.hideCommunity = sender.isOn; break;
         default: break;
     }
 }
@@ -658,6 +696,15 @@ static BOOL ktp_viewContainsAnyTabItem(UIView *view, NSSet<UIView *> *itemSet) {
     return NO;
 }
 
+// Stack view as the app set it up: margins, margin-relative flag, safe-area flag.
+static void ktp_restoreStack(UIStackView *sv) {
+    NSArray *orig = objc_getAssociatedObject(sv, kKTPStackOrigMarginsKey);
+    if (!orig) return;
+    sv.layoutMargins = [orig[0] UIEdgeInsetsValue];
+    sv.layoutMarginsRelativeArrangement = [orig[1] boolValue];
+    sv.insetsLayoutMarginsFromSafeArea = [orig[2] boolValue];
+}
+
 static void ktp_restoreOrigState(UIView *barView, UIView *itemsContainer, NSArray<UIView *> *tabItems) {
     KTPTabBarOrigState *st = objc_getAssociatedObject(barView, kKTPBarOrigStateKey);
     if (st) {
@@ -687,10 +734,7 @@ static void ktp_restoreOrigState(UIView *barView, UIView *itemsContainer, NSArra
     }
 
     if ([itemsContainer isKindOfClass:[UIStackView class]]) {
-        NSValue *origMarginsVal = objc_getAssociatedObject(itemsContainer, kKTPStackOrigMarginsKey);
-        if (origMarginsVal) {
-            ((UIStackView *)itemsContainer).layoutMargins = [origMarginsVal UIEdgeInsetsValue];
-        }
+        ktp_restoreStack((UIStackView *)itemsContainer);
     }
 
     for (UIView *sub in barView.subviews) {
@@ -748,7 +792,9 @@ static void ktp_clearBarBackground(UIView *barView, UIView *shadowContainer, UIV
         if (!containsItems) {
             // Hide 1px top hairline / separator or standalone opaque background views.
             if (barW > 0 && sub.frame.size.width >= barW * 0.85) {
-                if (sub.frame.size.height <= 2.5 || [sub isKindOfClass:[UIVisualEffectView class]]) {
+                // A full-width image view is the bar's own background and would cover the glass.
+                if (sub.frame.size.height <= 2.5 || [sub isKindOfClass:[UIVisualEffectView class]] ||
+                    [sub isKindOfClass:[UIImageView class]]) {
                     ktp_saveViewOrigPropsIfNeeded(sub);
                     sub.hidden = YES;
                     sub.alpha = 0.0;
@@ -811,14 +857,21 @@ static void ktp_applyTabVisibilityToHandle(KTPTabBarHandle *handle) {
         UIStackView *sv = (UIStackView *)itemsContainer;
         if (!objc_getAssociatedObject(sv, kKTPStackOrigMarginsKey)) {
             objc_setAssociatedObject(sv, kKTPStackOrigMarginsKey,
-                                     [NSValue valueWithUIEdgeInsets:sv.layoutMargins],
+                                     @[[NSValue valueWithUIEdgeInsets:sv.layoutMargins],
+                                       @(sv.isLayoutMarginsRelativeArrangement),
+                                       @(sv.insetsLayoutMarginsFromSafeArea)],
                                      OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         }
-        UIEdgeInsets margins = sv.layoutMargins;
-        margins.left = pad;
-        margins.right = pad;
-        sv.layoutMarginsRelativeArrangement = YES;
-        sv.layoutMargins = margins;
+        // Never read the current margins back: with safe-area insets on, doing so
+        // grew the bottom margin on every layout pass and pushed the icons up.
+        CGFloat side = MAX(0.0, pad - CGRectGetMinX(sv.frame));
+        if (side > 0.0) {
+            sv.insetsLayoutMarginsFromSafeArea = NO;
+            sv.layoutMarginsRelativeArrangement = YES;
+            sv.layoutMargins = UIEdgeInsetsMake(0.0, side, 0.0, side);
+        } else {
+            ktp_restoreStack(sv);
+        }
     } else if (itemsContainer) {
         CGFloat containerW = itemsContainer.bounds.size.width;
         if (containerW <= 0) containerW = barView.bounds.size.width;

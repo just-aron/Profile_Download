@@ -6,6 +6,8 @@
 - **리퀴드 글래스(Liquid Glass) 플로팅 탭바** (iOS 26 네이티브 `UIGlassEffect` / 구버전은 `UIBlurEffect` 폴백)
 - **탭바 항목 표시 커스텀** (홈은 필수, 채팅·오픈채팅·쇼핑·설정 중 원하는 탭만 선택해 표시)
 - **홈 탭 길게 누르기 설정 화면** (실시간 ON/OFF 및 여백·높이 슬라이더)
+- **광고 배너 제거** (설정에서 ON/OFF, 앱 재실행 후 적용. 26.10.0 클래스 이름 기준)
+- **지금 뜨는 커뮤니티 숨기기** (오픈채팅 탭, 기본 OFF, 앱 재실행 후 적용)
 - **MultiKaTalkFix 통합** (오픈채팅 프로필 사진/캐시 Fake App Group 디렉터리 자동 생성, Keychain 접근 그룹 우회, `NSURLSessionConfiguration`/`NSUserDefaults`/`INPreferences` 우회)
 - 의존성: `UIKit`, `Foundation`, `CoreGraphics`, `QuartzCore`, `AVFoundation`, `CoreMedia`, `Security`, `Intents` (Substrate / ElleKit 불필요)
 - 지원: iOS 14.0+ / `arm64`
@@ -15,6 +17,7 @@
 1. GitHub 저장소에 아래 파일들을 그대로 업로드합니다.
    - `KaTalkPlus.m`
    - `MultiKaTalkFix.m`
+   - `AdBlock.c`
    - `fishhook.c`
    - `fishhook.h`
    - `.github/workflows/build.yml`
