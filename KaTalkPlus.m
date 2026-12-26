@@ -475,7 +475,7 @@ static NSArray<UIWindow *> *ktp_allWindows(void) {
                 return cell;
             }
             case 1: return [self makeSwitchCellWithTitle:@"채팅" on:s.showTabChats tag:301];
-            case 2: return [self makeSwitchCellWithTitle:@"오픈채팅 (지금)" on:s.showTabOpenChats tag:302];
+            case 2: return [self makeSwitchCellWithTitle:@"오픈채팅" on:s.showTabOpenChats tag:302];
             case 3: return [self makeSwitchCellWithTitle:@"쇼핑" on:s.showTabShopping tag:303];
             default: return [self makeSwitchCellWithTitle:@"설정 (더보기)" on:s.showTabMore tag:304];
         }
@@ -913,7 +913,7 @@ static UIControl *ktp_controlIn(UIView *v) {
     KTPTabBarHandle *h = self.handle;
     if (h.tabItems.count != 5) return;
 
-    NSArray<NSString *> *titles = @[@"친구", @"채팅", @"지금", @"쇼핑", @"더보기"];
+    NSArray<NSString *> *titles = @[@"친구", @"채팅", @"오픈채팅", @"쇼핑", @"더보기"];
     NSArray<NSString *> *symbols = @[@"person.fill", @"message.fill",
                                      @"bubble.left.and.bubble.right.fill", @"bag.fill", @"ellipsis"];
     NSMutableArray<NSNumber *> *wanted = [NSMutableArray array];
