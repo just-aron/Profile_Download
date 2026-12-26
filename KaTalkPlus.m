@@ -314,185 +314,6 @@ static NSArray<UIWindow *> *ktp_allWindows(void) {
 
 #pragma mark - KTPSettingsViewController
 
-typedef NS_ENUM(NSInteger, KTPSettingsPage) {
-    KTPSettingsPageDownload = 0,
-    KTPSettingsPageTabBar   = 1,
-    KTPSettingsPageChat     = 2,
-    KTPSettingsPageHomeFeed = 3,
-};
-
-@interface KTPSettingsDetailViewController : UITableViewController
-@property (nonatomic, assign) KTPSettingsPage page;
-- (instancetype)initWithPage:(KTPSettingsPage)page;
-@end
-
-@implementation KTPSettingsDetailViewController
-
-- (instancetype)initWithPage:(KTPSettingsPage)page {
-    UITableViewStyle style = UITableViewStyleGrouped;
-    if (@available(iOS 13.0, *)) {
-        style = UITableViewStyleInsetGrouped;
-    }
-    self = [super initWithStyle:style];
-    if (self) {
-        _page = page;
-    }
-    return self;
-}
-
-- (void)viewDidLoad {
-    [super viewDidLoad];
-    switch (self.page) {
-        case KTPSettingsPageDownload: self.title = @"다운로드"; break;
-        case KTPSettingsPageTabBar:   self.title = @"탭 바"; break;
-        case KTPSettingsPageChat:     self.title = @"채팅"; break;
-        case KTPSettingsPageHomeFeed: self.title = @"홈 및 피드"; break;
-    }
-    self.navigationItem.rightBarButtonItem =
-        [[UIBarButtonItem alloc] initWithTitle:@"완료"
-                                         style:UIBarButtonItemStyleDone
-                                        target:self
-                                        action:@selector(closeTapped)];
-}
-
-- (void)closeTapped {
-    [self dismissViewControllerAnimated:YES completion:nil];
-}
-
-- (NSInteger)numberOfSectionsInTableView:(UITableView *)tableView {
-    return (self.page == KTPSettingsPageTabBar) ? 2 : 1;
-}
-
-- (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
-    switch (self.page) {
-        case KTPSettingsPageDownload:
-            return 3;
-        case KTPSettingsPageTabBar:
-            return (section == 0) ? 1 : 6;
-        case KTPSettingsPageChat:
-            return 2;
-        case KTPSettingsPageHomeFeed:
-            return 2;
-    }
-    return 0;
-}
-
-- (NSString *)tableView:(UITableView *)tableView titleForHeaderInSection:(NSInteger)section {
-    switch (self.page) {
-        case KTPSettingsPageDownload:
-            return @"프로필 사진 · 영상 저장";
-        case KTPSettingsPageTabBar:
-            return (section == 0) ? @"리퀴드 글래스 탭바" : @"탭바 항목 표시";
-        case KTPSettingsPageChat:
-            return @"메시지 · 입력 상태";
-        case KTPSettingsPageHomeFeed:
-            return @"광고 · 추천";
-    }
-    return nil;
-}
-
-- (NSString *)tableView:(UITableView *)tableView titleForFooterInSection:(NSInteger)section {
-    switch (self.page) {
-        case KTPSettingsPageDownload:
-            return @"프로필 사진·배경 사진·영상을 전체화면으로 연 뒤 길게 누르면 원본 해상도로 사진첩에 저장할 수 있습니다.";
-        case KTPSettingsPageTabBar:
-            if (section == 1) {
-                return @"원하는 탭만 선택해 표시할 수 있으며, 변경 즉시 반영됩니다. '소식·숏폼 전환 끄기'를 켜면 선택된 친구·오픈채팅 탭을 다시 눌러도 화면이 바뀌지 않습니다.";
-            }
-            return nil;
-        case KTPSettingsPageChat: {
-            NSString *text = @"'삭제된 메시지 보기'는 모두에게서 삭제된 메시지(내가 삭제한 것 포함)를 남겨 둡니다. 변경 후 앱을 완전히 종료했다가 다시 실행해야 적용됩니다.";
-            return [text stringByAppendingFormat:@"\n입력 중 숨기기: %@ (막은 입력 신호 %d회)",
-                    ktp_typing_hooked ? @"적용됨" : @"적용 안 됨", ktp_typing_blocked];
-        }
-        case KTPSettingsPageHomeFeed:
-            return @"광고 배너와 오픈채팅 탭의 커뮤니티 영역을 숨깁니다. 변경 후 앱을 완전히 종료했다가 다시 실행해야 적용됩니다.";
-    }
-    return nil;
-}
-
-- (CGFloat)tableView:(UITableView *)tableView heightForRowAtIndexPath:(NSIndexPath *)indexPath {
-    return 48.0;
-}
-
-- (UITableViewCell *)makeSwitchCellWithTitle:(NSString *)title on:(BOOL)on tag:(NSInteger)tag {
-    UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
-    cell.selectionStyle = UITableViewCellSelectionStyleNone;
-    cell.textLabel.text = title;
-    cell.textLabel.font = [UIFont systemFontOfSize:15 weight:UIFontWeightRegular];
-
-    UISwitch *sw = [[UISwitch alloc] init];
-    sw.on = on;
-    sw.tag = tag;
-    [sw addTarget:self action:@selector(switchChanged:) forControlEvents:UIControlEventValueChanged];
-    cell.accessoryView = sw;
-    return cell;
-}
-
-- (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)indexPath {
-    KTPSettings *s = [KTPSettings shared];
-
-    if (self.page == KTPSettingsPageDownload) {
-        switch (indexPath.row) {
-            case 0: return [self makeSwitchCellWithTitle:@"한 손가락 길게 누르기 (전체화면)" on:s.oneFingerEnabled tag:101];
-            case 1: return [self makeSwitchCellWithTitle:@"두 손가락 길게 누르기 (화면 스캔)" on:s.twoFingerEnabled tag:102];
-            default: return [self makeSwitchCellWithTitle:@"영상(MP4) 저장 포함" on:s.videoEnabled tag:103];
-        }
-    }
-
-    if (self.page == KTPSettingsPageTabBar) {
-        if (indexPath.section == 0) {
-            return [self makeSwitchCellWithTitle:@"리퀴드 글래스 적용" on:s.glassTabBarEnabled tag:200];
-        }
-        switch (indexPath.row) {
-            case 0: {
-                UITableViewCell *cell = [self makeSwitchCellWithTitle:@"홈 (친구) · 필수" on:YES tag:300];
-                ((UISwitch *)cell.accessoryView).enabled = NO;
-                return cell;
-            }
-            case 1: return [self makeSwitchCellWithTitle:@"채팅" on:s.showTabChats tag:301];
-            case 2: return [self makeSwitchCellWithTitle:@"오픈채팅" on:s.showTabOpenChats tag:302];
-            case 3: return [self makeSwitchCellWithTitle:@"쇼핑" on:s.showTabShopping tag:303];
-            case 4: return [self makeSwitchCellWithTitle:@"설정 (더보기)" on:s.showTabMore tag:304];
-            default: return [self makeSwitchCellWithTitle:@"소식·숏폼 전환 끄기" on:s.blockSubTabs tag:305];
-        }
-    }
-
-    if (self.page == KTPSettingsPageChat) {
-        if (indexPath.row == 0) {
-            return [self makeSwitchCellWithTitle:@"삭제된 메시지 보기" on:s.keepDeleted tag:402];
-        }
-        return [self makeSwitchCellWithTitle:@"입력 중 표시 숨기기" on:s.hideTyping tag:403];
-    }
-
-    if (indexPath.row == 0) {
-        return [self makeSwitchCellWithTitle:@"광고 제거" on:s.adBlockEnabled tag:400];
-    }
-    return [self makeSwitchCellWithTitle:@"오픈채팅에 뜨는 커뮤니티 숨기기" on:s.hideCommunity tag:401];
-}
-
-- (void)switchChanged:(UISwitch *)sender {
-    KTPSettings *s = [KTPSettings shared];
-    switch (sender.tag) {
-        case 101: s.oneFingerEnabled = sender.isOn; break;
-        case 102: s.twoFingerEnabled = sender.isOn; break;
-        case 103: s.videoEnabled = sender.isOn; break;
-        case 200: s.glassTabBarEnabled = sender.isOn; break;
-        case 301: s.showTabChats = sender.isOn; break;
-        case 302: s.showTabOpenChats = sender.isOn; break;
-        case 303: s.showTabShopping = sender.isOn; break;
-        case 304: s.showTabMore = sender.isOn; break;
-        case 305: s.blockSubTabs = sender.isOn; break;
-        case 400: s.adBlockEnabled = sender.isOn; break;
-        case 401: s.hideCommunity = sender.isOn; break;
-        case 402: s.keepDeleted = sender.isOn; break;
-        case 403: s.hideTyping = sender.isOn; break;
-        default: break;
-    }
-}
-
-@end
-
 @interface KTPSettingsViewController : UITableViewController
 @end
 
@@ -521,19 +342,38 @@ typedef NS_ENUM(NSInteger, KTPSettingsPage) {
 }
 
 - (NSInteger)numberOfSectionsInTableView:(UITableView *)tableView {
-    return 2;
+    return 5;
 }
 
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
-    return (section == 0) ? 4 : 1;
+    if (section == 0) return 3;
+    if (section == 1) return 1;
+    if (section == 2) return 6;
+    if (section == 3) return 4;
+    return 1;
 }
 
 - (NSString *)tableView:(UITableView *)tableView titleForHeaderInSection:(NSInteger)section {
-    return (section == 1) ? @"초기화" : nil;
+    if (section == 0) return @"프로필 사진 · 영상 저장";
+    if (section == 1) return @"리퀴드 글래스 탭바";
+    if (section == 2) return @"탭바 항목 표시";
+    if (section == 3) return @"광고 · 추천 · 메시지";
+    return @"초기화";
 }
 
 - (NSString *)tableView:(UITableView *)tableView titleForFooterInSection:(NSInteger)section {
-    if (section == 1) {
+    if (section == 0) {
+        return @"프로필 사진·배경 사진·영상을 전체화면으로 연 뒤 길게 누르면 원본 해상도로 사진첩에 저장할 수 있습니다.";
+    }
+    if (section == 2) {
+        return @"원하는 탭만 선택해 표시할 수 있으며, 변경 즉시 반영됩니다. '소식·숏폼 전환 끄기'를 켜면 선택된 친구·오픈채팅 탭을 다시 눌러도 소식·숏폼으로 넘어가지 않습니다. 목록이 내려가 있으면 맨 위로 올라갑니다.";
+    }
+    if (section == 3) {
+        NSString *text = @"광고 배너와 오픈채팅 탭의 '지금 뜨는 커뮤니티'를 숨깁니다. '삭제된 메시지 보기'는 모두에게서 삭제된 메시지(내가 삭제한 것 포함)를 남겨 둡니다. 변경 후 앱을 완전히 종료했다가 다시 실행해야 적용됩니다.";
+        return [text stringByAppendingFormat:@"\n입력 중 숨기기: %@ (막은 입력 신호 %d회)",
+                ktp_typing_hooked ? @"적용됨" : @"적용 안 됨", ktp_typing_blocked];
+    }
+    if (section == 4) {
         return [NSString stringWithFormat:@"홈 탭 길게 누르기 또는 화면 아무 곳이나 세 손가락 길게 누르기로 이 설정을 열 수 있습니다.\n감지된 탭바: %@",
                 gKTPLastDetectedSummary ?: @"없음"];
     }
@@ -541,40 +381,66 @@ typedef NS_ENUM(NSInteger, KTPSettingsPage) {
 }
 
 - (CGFloat)tableView:(UITableView *)tableView heightForRowAtIndexPath:(NSIndexPath *)indexPath {
-    return (indexPath.section == 0) ? 52.0 : 48.0;
+    return 48.0;
 }
 
-- (UITableViewCell *)makeMenuCellWithTitle:(NSString *)title symbol:(NSString *)symbolName color:(UIColor *)tintColor {
+- (UITableViewCell *)makeSwitchCellWithTitle:(NSString *)title on:(BOOL)on tag:(NSInteger)tag {
     UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
-    cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
+    cell.selectionStyle = UITableViewCellSelectionStyleNone;
     cell.textLabel.text = title;
-    cell.textLabel.font = [UIFont systemFontOfSize:16 weight:UIFontWeightRegular];
-    if (@available(iOS 13.0, *)) {
-        UIImage *img = [UIImage systemImageNamed:symbolName];
-        if (img) {
-            cell.imageView.image = img;
-            cell.imageView.tintColor = tintColor;
-        }
-    }
+    cell.textLabel.font = [UIFont systemFontOfSize:15 weight:UIFontWeightRegular];
+
+    UISwitch *sw = [[UISwitch alloc] init];
+    sw.on = on;
+    sw.tag = tag;
+    [sw addTarget:self action:@selector(switchChanged:) forControlEvents:UIControlEventValueChanged];
+    cell.accessoryView = sw;
     return cell;
 }
 
 - (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)indexPath {
+    KTPSettings *s = [KTPSettings shared];
+
     if (indexPath.section == 0) {
-        if (@available(iOS 13.0, *)) {
-            switch (indexPath.row) {
-                case 0: return [self makeMenuCellWithTitle:@"다운로드" symbol:@"arrow.down.circle.fill" color:[UIColor systemBlueColor]];
-                case 1: return [self makeMenuCellWithTitle:@"탭 바" symbol:@"dock.rectangle" color:[UIColor systemIndigoColor]];
-                case 2: return [self makeMenuCellWithTitle:@"채팅" symbol:@"bubble.left.and.bubble.right.fill" color:[UIColor systemGreenColor]];
-                default: return [self makeMenuCellWithTitle:@"홈 및 피드" symbol:@"sparkles" color:[UIColor systemOrangeColor]];
-            }
-        }
         switch (indexPath.row) {
-            case 0: return [self makeMenuCellWithTitle:@"다운로드" symbol:@"arrow.down.circle.fill" color:[UIColor blueColor]];
-            case 1: return [self makeMenuCellWithTitle:@"탭 바" symbol:@"dock.rectangle" color:[UIColor purpleColor]];
-            case 2: return [self makeMenuCellWithTitle:@"채팅" symbol:@"bubble.left.and.bubble.right.fill" color:[UIColor greenColor]];
-            default: return [self makeMenuCellWithTitle:@"홈 및 피드" symbol:@"sparkles" color:[UIColor orangeColor]];
+            case 0: return [self makeSwitchCellWithTitle:@"한 손가락 길게 누르기 (전체화면)" on:s.oneFingerEnabled tag:101];
+            case 1: return [self makeSwitchCellWithTitle:@"두 손가락 길게 누르기 (화면 스캔)" on:s.twoFingerEnabled tag:102];
+            default: return [self makeSwitchCellWithTitle:@"영상(MP4) 저장 포함" on:s.videoEnabled tag:103];
         }
+    }
+
+    if (indexPath.section == 1) {
+        return [self makeSwitchCellWithTitle:@"리퀴드 글래스 적용" on:s.glassTabBarEnabled tag:200];
+    }
+
+    if (indexPath.section == 2) {
+        UITableViewCell *cell = nil;
+        switch (indexPath.row) {
+            case 0: {
+                cell = [self makeSwitchCellWithTitle:@"홈 (친구) · 필수" on:YES tag:300];
+                UISwitch *sw = (UISwitch *)cell.accessoryView;
+                sw.enabled = NO;
+                return cell;
+            }
+            case 1: return [self makeSwitchCellWithTitle:@"채팅" on:s.showTabChats tag:301];
+            case 2: return [self makeSwitchCellWithTitle:@"오픈채팅" on:s.showTabOpenChats tag:302];
+            case 3: return [self makeSwitchCellWithTitle:@"쇼핑" on:s.showTabShopping tag:303];
+            case 4: return [self makeSwitchCellWithTitle:@"설정 (더보기)" on:s.showTabMore tag:304];
+            default: return [self makeSwitchCellWithTitle:@"소식·숏폼 전환 끄기" on:s.blockSubTabs tag:305];
+        }
+    }
+
+    if (indexPath.section == 3) {
+        if (indexPath.row == 1) {
+            return [self makeSwitchCellWithTitle:@"지금 뜨는 커뮤니티 숨기기" on:s.hideCommunity tag:401];
+        }
+        if (indexPath.row == 2) {
+            return [self makeSwitchCellWithTitle:@"삭제된 메시지 보기" on:s.keepDeleted tag:402];
+        }
+        if (indexPath.row == 3) {
+            return [self makeSwitchCellWithTitle:@"입력 중 표시 숨기기" on:s.hideTyping tag:403];
+        }
+        return [self makeSwitchCellWithTitle:@"광고 제거" on:s.adBlockEnabled tag:400];
     }
 
     UITableViewCell *resetCell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
@@ -590,15 +456,29 @@ typedef NS_ENUM(NSInteger, KTPSettingsPage) {
 
 - (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
     [tableView deselectRowAtIndexPath:indexPath animated:YES];
-    if (indexPath.section == 0) {
-        KTPSettingsDetailViewController *detail =
-            [[KTPSettingsDetailViewController alloc] initWithPage:(KTPSettingsPage)indexPath.row];
-        [self.navigationController pushViewController:detail animated:YES];
-        return;
-    }
-    if (indexPath.section == 1 && indexPath.row == 0) {
+    if (indexPath.section == 4 && indexPath.row == 0) {
         [[KTPSettings shared] resetDefaults];
         [self.tableView reloadData];
+    }
+}
+
+- (void)switchChanged:(UISwitch *)sender {
+    KTPSettings *s = [KTPSettings shared];
+    switch (sender.tag) {
+        case 101: s.oneFingerEnabled = sender.isOn; break;
+        case 102: s.twoFingerEnabled = sender.isOn; break;
+        case 103: s.videoEnabled = sender.isOn; break;
+        case 200: s.glassTabBarEnabled = sender.isOn; break;
+        case 301: s.showTabChats = sender.isOn; break;
+        case 302: s.showTabOpenChats = sender.isOn; break;
+        case 303: s.showTabShopping = sender.isOn; break;
+        case 304: s.showTabMore = sender.isOn; break;
+        case 305: s.blockSubTabs = sender.isOn; break;
+        case 400: s.adBlockEnabled = sender.isOn; break;
+        case 401: s.hideCommunity = sender.isOn; break;
+        case 402: s.keepDeleted = sender.isOn; break;
+        case 403: s.hideTyping = sender.isOn; break;
+        default: break;
     }
 }
 
@@ -608,14 +488,10 @@ static void ktp_presentSettingsFromWindow(UIWindow *window) {
     if (!window) return;
     UIViewController *topVC = ktp_topViewControllerInWindow(window);
     if (!topVC) return;
-    if ([topVC isKindOfClass:[KTPSettingsViewController class]] ||
-        [topVC isKindOfClass:[KTPSettingsDetailViewController class]]) return;
-    if ([topVC isKindOfClass:[UINavigationController class]]) {
-        UIViewController *navTop = ((UINavigationController *)topVC).topViewController;
-        if ([navTop isKindOfClass:[KTPSettingsViewController class]] ||
-            [navTop isKindOfClass:[KTPSettingsDetailViewController class]]) {
-            return;
-        }
+    if ([topVC isKindOfClass:[KTPSettingsViewController class]]) return;
+    if ([topVC isKindOfClass:[UINavigationController class]] &&
+        [((UINavigationController *)topVC).topViewController isKindOfClass:[KTPSettingsViewController class]]) {
+        return;
     }
 
     if (@available(iOS 10.0, *)) {
@@ -2575,8 +2451,27 @@ static void ktp_beginPopToRootTransition(UINavigationController *nav, BOOL anima
 
 #pragma mark - Entry Point
 
-// Tapping the already selected 친구 / 오픈채팅 tab switches it to 소식 / 숏폼.
-// Swallow that second tap. The original tab order is 0 = 친구, 2 = 오픈채팅.
+// Whether a page-sized list on screen is scrolled away from its top.
+static BOOL ktp_hasScrolledList(UIView *view, UIWindow *window) {
+    if (view.hidden || view.alpha < 0.05) return NO;
+    if ([view isKindOfClass:[UIScrollView class]]) {
+        UIScrollView *scroll = (UIScrollView *)view;
+        CGRect onScreen = CGRectIntersection([scroll convertRect:scroll.bounds toView:window], window.bounds);
+        if (onScreen.size.width >= window.bounds.size.width * 0.8 &&
+            onScreen.size.height >= window.bounds.size.height * 0.5 &&
+            scroll.contentOffset.y + scroll.adjustedContentInset.top > 1.0) {
+            return YES;
+        }
+    }
+    for (UIView *sub in view.subviews) {
+        if (ktp_hasScrolledList(sub, window)) return YES;
+    }
+    return NO;
+}
+
+// Tapping the already selected 친구 / 오픈채팅 tab scrolls to the top, or, when
+// already there, switches to 소식 / 숏폼. Swallow only the switching tap.
+// The original tab order is 0 = 친구, 2 = 오픈채팅.
 static void ktp_blockSubTabToggle(void) {
     Class cls = NSClassFromString(@"KakaoTalk.MainTabBarView");
     SEL sel = NSSelectorFromString(@"handleButtonTouchUpInside:");
@@ -2587,7 +2482,7 @@ static void ktp_blockSubTabToggle(void) {
         if ([KTPSettings shared].blockSubTabs && button.isSelected &&
             [button.superview isKindOfClass:[UIStackView class]]) {
             NSUInteger index = [((UIStackView *)button.superview).arrangedSubviews indexOfObject:button];
-            if (index == 0 || index == 2) return;
+            if ((index == 0 || index == 2) && !ktp_hasScrolledList(button.window, button.window)) return;
         }
         ((void (*)(id, SEL, UIControl *))orig)(barView, sel, button);
     });
