@@ -975,6 +975,26 @@ static UIView *ktp_nativeBarHostForBarView(UIView *barView) {
 }
 
 // Returns NO when the system bar cannot be used; the caller then draws its own.
+static BOOL ktp_hasPushedNavInController(UIViewController *vc) {
+    if (!vc || vc.presentingViewController != nil) return NO;
+    if ([vc isKindOfClass:[UINavigationController class]]) {
+        UINavigationController *nav = (UINavigationController *)vc;
+        if (nav.viewControllers.count > 1) return YES;
+        return ktp_hasPushedNavInController(nav.topViewController);
+    }
+    if ([vc isKindOfClass:[UITabBarController class]]) {
+        return ktp_hasPushedNavInController(((UITabBarController *)vc).selectedViewController);
+    }
+    for (UIViewController *child in vc.childViewControllers) {
+        if (ktp_hasPushedNavInController(child)) return YES;
+    }
+    return NO;
+}
+
+static BOOL ktp_isTabNavPushedInWindow(UIWindow *window) {
+    return ktp_hasPushedNavInController(window.rootViewController);
+}
+
 static BOOL ktp_applyNativeBar(KTPTabBarHandle *handle) {
     UIView *barView = handle.barView;
     UIView *container = handle.itemsContainer;
@@ -1013,6 +1033,7 @@ static BOOL ktp_applyNativeBar(KTPTabBarHandle *handle) {
     CGRect barRectInHost = [barView convertRect:barView.bounds toView:hostView];
     BOOL shouldHide = (barView.hidden ||
                        !barView.window ||
+                       ktp_isTabNavPushedInWindow(window) ||
                        CGRectIsEmpty(barRectInHost) ||
                        CGRectGetMinY(barRectInHost) >= hostView.bounds.size.height - 10.0 ||
                        CGRectGetMaxX(barRectInHost) <= 0.0 ||
@@ -1029,7 +1050,7 @@ static BOOL ktp_applyNativeBar(KTPTabBarHandle *handle) {
         bar.frame = targetFrame;
     }
 
-    bar.alpha = barView.alpha;
+    bar.alpha = shouldHide ? 0.0 : barView.alpha;
     bar.hidden = shouldHide;
     if (!shouldHide && hostView.subviews.lastObject != bar) {
         [hostView bringSubviewToFront:bar];
@@ -2273,7 +2294,8 @@ static void ktp_setNativeBarsHiddenForWindow(UIWindow *window, BOOL hidden, BOOL
             }
         };
         if (animated) {
-            [UIView animateWithDuration:0.18 animations:apply completion:done];
+            NSTimeInterval dur = hidden ? 0.12 : 0.18;
+            [UIView animateWithDuration:dur animations:apply completion:done];
         } else {
             apply();
             done(YES);
@@ -2284,7 +2306,7 @@ static void ktp_setNativeBarsHiddenForWindow(UIWindow *window, BOOL hidden, BOOL
 @implementation UINavigationController (KaTalkPlusTransitions)
 
 - (void)ktp_pushViewController:(UIViewController *)viewController animated:(BOOL)animated {
-    if (self.presentingViewController == nil && viewController.hidesBottomBarWhenPushed) {
+    if (self.presentingViewController == nil && self.viewControllers.count >= 1) {
         ktp_setNativeBarsHiddenForWindow(self.view.window, YES, animated);
     }
     [self ktp_pushViewController:viewController animated:animated];
