@@ -2,10 +2,18 @@ name: Build KaTalkPlus.dylib
 
 on:
   workflow_dispatch:
+    inputs:
+      tag:
+        description: "릴리즈 태그 (비워두면 v1.0.<실행번호> 자동 생성)"
+        required: false
+        type: string
+
+permissions:
+  contents: write
 
 jobs:
   build:
-    runs-on: macos-latest
+    runs-on: macos-14
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -35,3 +43,18 @@ jobs:
         with:
           name: KaTalkPlus-dylib
           path: KaTalkPlus.dylib
+
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          INPUT_TAG: ${{ inputs.tag }}
+        run: |
+          TAG="${INPUT_TAG:-v1.0.${{ github.run_number }}}"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" KaTalkPlus.dylib --clobber
+          else
+            gh release create "$TAG" KaTalkPlus.dylib \
+              --title "KaTalkPlus $TAG" \
+              --notes "KaTalkPlus.dylib (arm64, run #${{ github.run_number }})" \
+              --latest
+          fi
