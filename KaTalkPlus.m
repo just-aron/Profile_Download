@@ -26,6 +26,7 @@ static NSString * const kKTPKeyHideCommunity = @"ktp_hide_community";  // also r
 static const void *kKTPWindowInstalledKey = &kKTPWindowInstalledKey;
 static const void *kKTPBarShadowViewKey = &kKTPBarShadowViewKey;
 static const void *kKTPBarGlassViewKey = &kKTPBarGlassViewKey;
+static const void *kKTPNativeBarKey = &kKTPNativeBarKey;
 static const void *kKTPBarOrigStateKey = &kKTPBarOrigStateKey;
 static const void *kKTPBarLongPressKey = &kKTPBarLongPressKey;
 static const void *kKTPBarHandleKey = &kKTPBarHandleKey;
@@ -888,6 +889,125 @@ static void ktp_applyTabVisibilityToHandle(KTPTabBarHandle *handle) {
     }
 }
 
+#pragma mark - iOS 26 system tab bar
+
+// KakaoTalk draws its own tab bar. On iOS 26 we lay a real UITabBar over it, so
+// the system renders Liquid Glass; taps are forwarded to the app's own buttons.
+@interface KTPNativeTabBar : UITabBar <UITabBarDelegate>
+@property (nonatomic, weak) KTPTabBarHandle *handle;
+- (void)ktp_sync;
+@end
+
+static UIControl *ktp_controlIn(UIView *v) {
+    if ([v isKindOfClass:[UIControl class]]) return (UIControl *)v;
+    for (UIView *sub in v.subviews) {
+        UIControl *found = ktp_controlIn(sub);
+        if (found) return found;
+    }
+    return nil;
+}
+
+@implementation KTPNativeTabBar
+
+- (void)ktp_sync {
+    KTPTabBarHandle *h = self.handle;
+    if (h.tabItems.count != 5) return;
+
+    NSArray<NSString *> *titles = @[@"친구", @"채팅", @"지금", @"쇼핑", @"더보기"];
+    NSArray<NSString *> *symbols = @[@"person.fill", @"message.fill",
+                                     @"bubble.left.and.bubble.right.fill", @"bag.fill", @"ellipsis"];
+    NSMutableArray<NSNumber *> *wanted = [NSMutableArray array];
+    for (NSInteger i = 0; i < 5; i++) {
+        if ([[KTPSettings shared] isTabVisibleAtIndex:i]) [wanted addObject:@(i)];
+    }
+
+    NSArray *current = [self.items valueForKey:@"tag"];
+    if (![current isEqualToArray:wanted]) {
+        NSMutableArray<UITabBarItem *> *items = [NSMutableArray array];
+        for (NSNumber *n in wanted) {
+            NSInteger i = n.integerValue;
+            [items addObject:[[UITabBarItem alloc] initWithTitle:titles[i]
+                                                           image:[UIImage systemImageNamed:symbols[i]]
+                                                             tag:i]];
+        }
+        [self setItems:items animated:NO];
+    }
+
+    for (UITabBarItem *item in self.items) {
+        if (ktp_controlIn(h.tabItems[item.tag]).isSelected) {
+            if (self.selectedItem != item) self.selectedItem = item;
+            break;
+        }
+    }
+}
+
+- (void)tabBar:(UITabBar *)tabBar didSelectItem:(UITabBarItem *)item {
+    KTPTabBarHandle *h = self.handle;
+    if (h.tabItems.count != 5) return;
+    UIControl *button = ktp_controlIn(h.tabItems[item.tag]);
+    [button sendActionsForControlEvents:UIControlEventTouchDown];
+    [button sendActionsForControlEvents:UIControlEventTouchUpInside];
+    dispatch_async(dispatch_get_main_queue(), ^{ [self ktp_sync]; });
+}
+
+@end
+
+// Follow tab changes the app makes on its own.
+static void ktp_watchSelection(Class cls) {
+    static NSMutableSet<NSString *> *done = nil;
+    if (!done) done = [NSMutableSet set];
+    NSString *name = NSStringFromClass(cls);
+    if ([done containsObject:name]) return;
+    [done addObject:name];
+
+    SEL sel = @selector(setSelected:);
+    Method m = class_getInstanceMethod(cls, sel);
+    if (!m) return;
+    IMP orig = method_getImplementation(m);
+    id block = ^(UIControl *control, BOOL selected) {
+        ((void (*)(id, SEL, BOOL))orig)(control, sel, selected);
+        for (UIView *v = control.superview; v; v = v.superview) {
+            KTPNativeTabBar *bar = objc_getAssociatedObject(v, kKTPNativeBarKey);
+            if (bar) { [bar ktp_sync]; break; }
+        }
+    };
+    IMP imp = imp_implementationWithBlock(block);
+    if (!class_addMethod(cls, sel, imp, method_getTypeEncoding(m))) {
+        method_setImplementation(m, imp);
+    }
+}
+
+// Returns NO when the system bar cannot be used; the caller then draws its own.
+static BOOL ktp_applyNativeBar(KTPTabBarHandle *handle) {
+    UIView *barView = handle.barView;
+    UIView *container = handle.itemsContainer;
+    if (!NSClassFromString(@"UIGlassEffect")) return NO;
+    if ([barView isKindOfClass:[UITabBar class]] || !container || container == barView) return NO;
+    if (handle.tabItems.count != 5) return NO;
+    for (UIView *item in handle.tabItems) {
+        if (!ktp_controlIn(item)) return NO;
+    }
+
+    KTPNativeTabBar *bar = objc_getAssociatedObject(barView, kKTPNativeBarKey);
+    if (!bar) {
+        bar = [[KTPNativeTabBar alloc] initWithFrame:barView.bounds];
+        bar.delegate = bar;
+        if (@available(iOS 13.0, *)) bar.tintColor = [UIColor labelColor];
+        [barView addSubview:bar];
+        objc_setAssociatedObject(barView, kKTPNativeBarKey, bar, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        for (UIView *item in handle.tabItems) ktp_watchSelection([ktp_controlIn(item) class]);
+    }
+    bar.handle = handle;
+    if (!CGRectEqualToRect(bar.frame, barView.bounds)) bar.frame = barView.bounds;
+
+    ktp_clearBarBackground(barView, bar, container, handle.tabItems);
+    ktp_saveViewOrigPropsIfNeeded(container);
+    container.alpha = 0.0; // the app's icons stay alive underneath, just invisible
+    if (barView.subviews.lastObject != bar) [barView bringSubviewToFront:bar];
+    [bar ktp_sync];
+    return YES;
+}
+
 static void ktp_applyGlassToHandle(KTPTabBarHandle *handle) {
     UIView *barView = handle.barView;
     if (!barView || !barView.window || CGRectIsEmpty(barView.bounds)) return;
@@ -895,9 +1015,14 @@ static void ktp_applyGlassToHandle(KTPTabBarHandle *handle) {
     ktp_saveOrigStateIfNeeded(barView);
 
     if (![KTPSettings shared].glassTabBarEnabled) {
+        UIView *nativeBar = objc_getAssociatedObject(barView, kKTPNativeBarKey);
+        [nativeBar removeFromSuperview];
+        objc_setAssociatedObject(barView, kKTPNativeBarKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         ktp_restoreOrigState(barView, handle.itemsContainer, handle.tabItems);
         return;
     }
+
+    if (ktp_applyNativeBar(handle)) return;
 
     UIView *shadowContainer = objc_getAssociatedObject(barView, kKTPBarShadowViewKey);
     UIVisualEffectView *glassView = objc_getAssociatedObject(barView, kKTPBarGlassViewKey);
@@ -1140,6 +1265,8 @@ static KTPTabBarHandle *ktp_handleForUITabBar(UITabBar *tb) {
 static void ktp_scanCustomTabBarInView(UIView *view, UIView *window, CGFloat bottomSafe, NSMutableArray<KTPTabBarHandle *> *outHandles) {
     if (!view || view.hidden || view.alpha < 0.05) return;
 
+    if ([view isKindOfClass:[KTPNativeTabBar class]]) return;
+
     if ([view isKindOfClass:[UITabBar class]]) {
         [outHandles addObject:ktp_handleForUITabBar((UITabBar *)view)];
         return;
@@ -1219,6 +1346,7 @@ static void ktp_discoverAllTabBars(void) {
 
 - (void)ktp_layoutSubviews {
     [self ktp_layoutSubviews];
+    if ([self isKindOfClass:[KTPNativeTabBar class]]) return;
     KTPTabBarHandle *h = ktp_handleForUITabBar(self);
     ktp_registerBarHandle(h);
     ktp_applyAllToHandle(h);
@@ -1226,7 +1354,7 @@ static void ktp_discoverAllTabBars(void) {
 
 - (void)ktp_didMoveToWindow {
     [self ktp_didMoveToWindow];
-    if (self.window) {
+    if (self.window && ![self isKindOfClass:[KTPNativeTabBar class]]) {
         KTPTabBarHandle *h = ktp_handleForUITabBar(self);
         ktp_registerBarHandle(h);
         ktp_applyAllToHandle(h);

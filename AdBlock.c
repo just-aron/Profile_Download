@@ -179,10 +179,7 @@ static long rows_in(id tv, long sec) {
 
 static int g_depth; // lets a [super tableView:heightForRow...] call reach the next original
 
-static int feed_hidden(id tv, long sec);
-
 static double h_rowHeight(id self, SEL cmd, id tv, id ip) {
-    if (g_depth == 0 && ip && feed_hidden(tv, MSG(long, id, SEL)(ip, s_section))) return 0.0;
     if (g_depth == 0 && ip) {
         for (int i = 0; i < g_nslot; i++) {
             if (g_slots[i].tv != tv) continue;
@@ -360,58 +357,83 @@ static void init_collapse(void) {
 
 // ---------------------------------------------------------------------------
 // Optional: hide the "trending communities" feed on the open chat tab.
-// The feed starts at the section whose header is OpenChatsFeedHeaderView; that
-// section and everything below it get zero height. The data is not touched.
+// Row heights and data stay as they are (zero heights made the posts overlap and
+// load without end). The feed's cells are hidden and the scroll range is cut off
+// where the feed starts.
 // ---------------------------------------------------------------------------
+typedef struct { double top, left, bottom, right; } Ins;
+static void (*g_table_layout)(id, SEL);
+static Class g_feed_ctrl, g_feed_header;
 static id g_feed_tv;
 static long g_feed_sec, g_feed_nsec;
+static double g_base_bottom, g_set_bottom;
+static SEL s_headerView, s_nsections, s_visible, s_count, s_at, s_rect, s_contentSize, s_inset, s_setInset;
 
-static long sections_in(id tv) {
-    id ds = MSG(id, id, SEL)(tv, s_dataSource);
-    return ds ? MSG(long, id, SEL, id)(ds, sel_registerName("numberOfSectionsInTableView:"), tv) : -1;
-}
+static void show(id view, int visible) { MSG(void, id, SEL, char)(view, s_setHidden, !visible); }
 
-static int feed_hidden(id tv, long sec) {
-    return tv == g_feed_tv && sec >= g_feed_sec && sections_in(tv) == g_feed_nsec;
-}
-
-static double h_headerHeight(id self, SEL cmd, id tv, long sec) {
-    if (feed_hidden(tv, sec)) return 0.001; // plain 0 means "default" in grouped tables
-    IMP o = find_orig(self, cmd);
-    return o ? ((double (*)(id, SEL, id, long))o)(self, cmd, tv, sec) : -1.0;
-}
-
-static void h_feedHeaderLayout(id self, SEL cmd) {
-    IMP o = find_orig(self, cmd);
-    if (o) ((void (*)(id, SEL))o)(self, cmd);
-    id tv = MSG(id, id, SEL)(self, s_superview);
-    while (tv && !responds(tv, sel_registerName("headerViewForSection:"))) tv = MSG(id, id, SEL)(tv, s_superview);
-    if (!tv) return;
-    long n = sections_in(tv), sec = 0;
-    while (sec < n && MSG(id, id, SEL, long)(tv, sel_registerName("headerViewForSection:"), sec) != self) sec++;
-    if (sec >= n) return;
-    MSG(void, id, SEL, char)(self, s_setHidden, 1);
-    if (tv == g_feed_tv && sec == g_feed_sec && n == g_feed_nsec) return;
-    if (g_reloads >= 24) return; // same hard stop as the banner rows
-    g_reloads++;
-    g_feed_tv = tv; g_feed_sec = sec; g_feed_nsec = n;
-    hook_delegate(tv);
+static void h_tableLayout(id tv, SEL cmd) {
+    g_table_layout(tv, cmd);
     id dg = MSG(id, id, SEL)(tv, s_delegate);
-    SEL sHead = sel_registerName("tableView:heightForHeaderInSection:");
-    Class c = dg ? MSG(Class, id, SEL)(dg, s_class) : 0;
-    Method m = c ? class_getInstanceMethod(c, sHead) : 0;
-    if (m && method_getImplementation(m) != (IMP)h_headerHeight)
-        install(c, sHead, (IMP)h_headerHeight, "HideCommunity", "header");
-    char msg[200];
-    snprintf(msg, sizeof msg, "hide community from section %ld of %ld", sec, n);
-    flog(msg);
-    MSG(void, id, SEL, SEL, id, double)(tv, s_perform, s_reloadData, 0, 0.0);
+    if (!dg || MSG(Class, id, SEL)(dg, s_class) != g_feed_ctrl) return;
+
+    long n = MSG(long, id, SEL)(tv, s_nsections);
+    if (tv != g_feed_tv || n != g_feed_nsec) {           // find the feed's first section
+        long sec = 0;
+        for (; sec < n; sec++) {
+            id h = MSG(id, id, SEL, long)(tv, s_headerView, sec);
+            if (h && object_getClass(h) == g_feed_header) break;
+        }
+        if (sec >= n) return;                            // header not on screen yet
+        g_feed_tv = tv; g_feed_sec = sec; g_feed_nsec = n;
+        g_base_bottom = g_set_bottom = MSG(Ins, id, SEL)(tv, s_inset).bottom;
+        char msg[200];
+        snprintf(msg, sizeof msg, "hide community from section %ld of %ld", sec, n);
+        flog(msg);
+    }
+
+    id cells = MSG(id, id, SEL)(tv, s_visible);
+    for (long i = 0, c = MSG(long, id, SEL)(cells, s_count); i < c; i++) {
+        id cell = MSG(id, id, SEL, long)(cells, s_at, i);
+        id ip = MSG(id, id, SEL, id)(tv, s_indexPathForCell, cell);
+        if (ip) show(cell, MSG(long, id, SEL)(ip, s_section) < g_feed_sec);
+    }
+    for (long sec = 0; sec < n; sec++) {
+        id h = MSG(id, id, SEL, long)(tv, s_headerView, sec);
+        if (h) show(h, sec < g_feed_sec);
+    }
+
+    // Stop scrolling where the feed begins.
+    double start = MSG(Rc, id, SEL, long)(tv, s_rect, g_feed_sec).y;
+    double total = MSG(Sz, id, SEL)(tv, s_contentSize).h;
+    Ins in = MSG(Ins, id, SEL)(tv, s_inset);
+    if (in.bottom - g_set_bottom > 0.5 || g_set_bottom - in.bottom > 0.5)
+        g_base_bottom = in.bottom;                       // the app changed it
+    double want = g_base_bottom - (total > start ? total - start : 0.0);
+    g_set_bottom = want;
+    if (in.bottom - want > 0.5 || want - in.bottom > 0.5) {
+        in.bottom = want;
+        MSG(void, id, SEL, Ins)(tv, s_setInset, in);
+    }
 }
 
 static void init_hide_community(void) {
-    Class c = objc_getClass("_TtC8OpenLink23OpenChatsFeedHeaderView");
-    if (!c) { flog("MISSING HideCommunity class-not-found"); return; }
-    install(c, sel_registerName("layoutSubviews"), (IMP)h_feedHeaderLayout, "HideCommunity", "layout");
+    g_feed_ctrl = objc_getClass("_TtC9KakaoTalk28OpenChatsTableViewController");
+    g_feed_header = objc_getClass("_TtC8OpenLink23OpenChatsFeedHeaderView");
+    Class table = objc_getClass("UITableView");
+    SEL sLayout = sel_registerName("layoutSubviews");
+    Method m = table ? class_getInstanceMethod(table, sLayout) : 0;
+    if (!g_feed_ctrl || !g_feed_header || !m) { flog("MISSING HideCommunity class-not-found"); return; }
+    s_headerView = sel_registerName("headerViewForSection:");
+    s_nsections = sel_registerName("numberOfSections");
+    s_visible = sel_registerName("visibleCells");
+    s_count = sel_registerName("count");
+    s_at = sel_registerName("objectAtIndex:");
+    s_rect = sel_registerName("rectForSection:");
+    s_contentSize = sel_registerName("contentSize");
+    s_inset = sel_registerName("contentInset");
+    s_setInset = sel_registerName("setContentInset:");
+    g_table_layout = (void (*)(id, SEL))method_getImplementation(m);
+    class_replaceMethod(table, sLayout, (IMP)h_tableLayout, method_getTypeEncoding(m));
     flog("hide community: on");
 }
 
@@ -430,6 +452,9 @@ static void install_adblock(void);
 __attribute__((constructor))
 static void ktp_adblock_init(void) {
     int ads = setting("ktp_adblock_enabled", 1), community = setting("ktp_hide_community", 0);
+    char state[80];
+    snprintf(state, sizeof state, "settings: adblock=%d hidecommunity=%d", ads, community);
+    flog(state);
     if (!ads && !community) return;
     init_selectors();
     if (community) init_hide_community();
