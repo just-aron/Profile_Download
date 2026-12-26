@@ -1,8 +1,8 @@
 // Hide "typing..." from the other side.
 // The app reports typing through one Swift protocol method. Its entry in the
 // protocol's function table is replaced with a function that does nothing.
-// Offsets are for KakaoTalk 26.10.0; on any other build the checks fail and
-// nothing is changed.
+// Offsets are listed per KakaoTalk version; on any other build the checks fail
+// and nothing is changed.
 
 extern unsigned int mach_task_self_;
 int vm_protect(unsigned int task, unsigned long addr, unsigned long size, int set_max, int prot);
@@ -18,8 +18,11 @@ Class objc_getClass(const char *name);
 SEL sel_registerName(const char *name);
 void objc_msgSend(void);
 
-#define SLOT_OFFSET  0x7a142a0UL // table entry for onTypingAction(type:)
-#define THUNK_OFFSET 0x0d4cf38UL // the function the entry points to
+// slot: table entry for onTypingAction(type:), thunk: the function it points to
+static const struct { unsigned long slot, thunk; } builds[] = {
+    { 0x7a142a0UL, 0x0d4cf38UL }, // 26.10.0
+    { 0x7c53618UL, 0x0df3994UL }, // 26.11.2
+};
 
 // Shown on the settings screen, so it can be checked without a second account.
 int ktp_typing_hooked;
@@ -47,6 +50,22 @@ static const char *app_image(void) {
     return 0;
 }
 
+// Bytes from the start of the image to the end of its last mapped segment
+// before __LINKEDIT.
+static unsigned long image_size(const char *base) {
+    const unsigned int *header = (const unsigned int *)base;
+    const char *command = base + 32;
+    unsigned long first = 0, end = 0;
+    for (unsigned int c = 0; c < header[4]; c++, command += ((const unsigned int *)command)[1]) {
+        if (*(const unsigned int *)command != 0x19) continue; // LC_SEGMENT_64
+        const char *name = command + 8;
+        unsigned long address = *(const unsigned long *)(command + 24), length = *(const unsigned long *)(command + 32);
+        if (strstr(name, "__TEXT") == name) first = address;
+        else if (strstr(name, "__DATA") == name && address + length > end) end = address + length;
+    }
+    return end > first ? end - first : 0;
+}
+
 __attribute__((constructor))
 static void hide_typing_init(void) {
     if (!setting("ktp_hide_typing", 1)) return;
@@ -54,12 +73,21 @@ static void hide_typing_init(void) {
     if (!base) return;
 
     static const unsigned int expected[] = { 0xa9be4ff4, 0xa9017bfd, 0x910043fd, 0xf9400294, 0x97ffff50 };
-    const unsigned int *code = (const unsigned int *)(base + THUNK_OFFSET);
-    void **slot = (void **)(base + SLOT_OFFSET);
-    // Check the table entry first: it is the cheaper sign of another app version.
-    if (*slot != (const void *)code) return;
-    for (unsigned int i = 0; i < sizeof expected / sizeof expected[0]; i++)
-        if (code[i] != expected[i]) return;
+    // The size of the app file differs between versions, so an offset from one
+    // version may lie outside another: check it against the image size first.
+    unsigned long size = image_size(base);
+    void **slot = 0;
+    for (unsigned int b = 0; b < sizeof builds / sizeof builds[0] && !slot; b++) {
+        if (builds[b].slot + sizeof(void *) > size) continue;
+        const unsigned int *code = (const unsigned int *)(base + builds[b].thunk);
+        void **entry = (void **)(base + builds[b].slot);
+        // Check the table entry first: it is the cheaper sign of another version.
+        if (*entry != (const void *)code) continue;
+        unsigned int i = 0;
+        while (i < sizeof expected / sizeof expected[0] && code[i] == expected[i]) i++;
+        if (i == sizeof expected / sizeof expected[0]) slot = entry;
+    }
+    if (!slot) return;
 
     unsigned long page = (unsigned long)slot & ~0x3fffUL; // 16 KB pages
     if (vm_protect(mach_task_self_, page, 0x4000, 0, 0x1 | 0x2 | 0x10) != 0) return; // RW, copy
