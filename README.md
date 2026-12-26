@@ -6,16 +6,20 @@
 - **리퀴드 글래스(Liquid Glass) 플로팅 탭바** (iOS 26 네이티브 `UIGlassEffect` / 구버전은 `UIBlurEffect` 폴백)
 - **탭바 항목 표시 커스텀** (홈은 필수, 채팅·오픈채팅·쇼핑·설정 중 원하는 탭만 선택해 표시)
 - **홈 탭 길게 누르기 설정 화면** (실시간 ON/OFF 및 여백·높이 슬라이더)
-- 의존성: `UIKit`, `Foundation`, `CoreGraphics`, `QuartzCore`, `AVFoundation`, `CoreMedia` (Substrate / ElleKit 불필요)
+- **MultiKaTalkFix 통합** (오픈채팅 프로필 사진/캐시 Fake App Group 디렉터리 자동 생성, Keychain 접근 그룹 우회, `NSURLSessionConfiguration`/`NSUserDefaults`/`INPreferences` 우회)
+- 의존성: `UIKit`, `Foundation`, `CoreGraphics`, `QuartzCore`, `AVFoundation`, `CoreMedia`, `Security`, `Intents` (Substrate / ElleKit 불필요)
 - 지원: iOS 14.0+ / `arm64`
 
 ## GitHub Actions로 `.dylib` 빌드하는 방법
 
 1. GitHub 저장소에 아래 파일들을 그대로 업로드합니다.
    - `KaTalkPlus.m`
+   - `MultiKaTalkFix.m`
+   - `fishhook.c`
+   - `fishhook.h`
    - `.github/workflows/build.yml`
-2. **Actions** 탭에서 빌드가 끝나면 하단 **Artifacts**에서 **`KaTalkPlus-dylib`**를 다운로드해 압축을 풉니다.
-3. 나온 `KaTalkPlus.dylib` 파일 1개만 IPA 주입기로 카카오톡 IPA에 주입합니다.
+2. **Actions** 탭에서 **`Build KaTalkPlus.dylib` → `Run workflow`**를 눌러 빌드합니다.
+3. 빌드가 끝나면 **Releases 탭**(또는 Actions 하단 **Artifacts**)에서 **`KaTalkPlus.dylib`**를 다운로드해 IPA 주입기로 카카오톡 IPA에 주입합니다. (기존 `MultiKaTalkFix.dylib`는 중복 훅 방지를 위해 빼고 주입하세요.)
 
 ## 사용 방법
 

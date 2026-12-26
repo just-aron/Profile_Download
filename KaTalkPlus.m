@@ -22,13 +22,22 @@ static NSString * const kKTPKeyShowTabShopping = @"ktp_tab_show_shopping";
 static NSString * const kKTPKeyShowTabMore = @"ktp_tab_show_more";
 
 static const void *kKTPWindowInstalledKey = &kKTPWindowInstalledKey;
-static const void *kKTPTabBarShadowViewKey = &kKTPTabBarShadowViewKey;
-static const void *kKTPTabBarGlassViewKey = &kKTPTabBarGlassViewKey;
-static const void *kKTPTabBarOrigStateKey = &kKTPTabBarOrigStateKey;
-static const void *kKTPTabBarLongPressKey = &kKTPTabBarLongPressKey;
+static const void *kKTPBarShadowViewKey = &kKTPBarShadowViewKey;
+static const void *kKTPBarGlassViewKey = &kKTPBarGlassViewKey;
+static const void *kKTPBarOrigStateKey = &kKTPBarOrigStateKey;
+static const void *kKTPBarLongPressKey = &kKTPBarLongPressKey;
+static const void *kKTPBarHandleKey = &kKTPBarHandleKey;
 static const void *kKTPTabButtonOrigIndexKey = &kKTPTabButtonOrigIndexKey;
+static const void *kKTPViewOrigBgColorKey = &kKTPViewOrigBgColorKey;
+static const void *kKTPViewOrigHiddenKey = &kKTPViewOrigHiddenKey;
+static const void *kKTPViewOrigAlphaKey = &kKTPViewOrigAlphaKey;
+static const void *kKTPStackOrigMarginsKey = &kKTPStackOrigMarginsKey;
 
-static NSHashTable<UITabBar *> *gKTPActiveTabBars = nil;
+@class KTPTabBarHandle;
+static NSHashTable<UIView *> *gKTPActiveBarViews = nil;
+static NSMutableSet<NSString *> *gKTPSwizzledBarClasses = nil;
+static BOOL gKTPInLayoutApply = NO;
+static NSString *gKTPLastDetectedSummary = @"없음";
 
 #pragma mark - Helpers
 
@@ -46,6 +55,23 @@ static UIViewController *ktp_topViewControllerInWindow(UIWindow *window) {
         }
     }
     return vc;
+}
+
+static NSArray<UIWindow *> *ktp_allWindows(void) {
+    NSMutableArray<UIWindow *> *windows = [NSMutableArray array];
+    if (@available(iOS 13.0, *)) {
+        for (UIScene *scene in [UIApplication sharedApplication].connectedScenes) {
+            if (![scene isKindOfClass:[UIWindowScene class]]) continue;
+            UIWindowScene *ws = (UIWindowScene *)scene;
+            [windows addObjectsFromArray:ws.windows];
+        }
+    } else {
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+        [windows addObjectsFromArray:[UIApplication sharedApplication].windows];
+#pragma clang diagnostic pop
+    }
+    return windows;
 }
 
 #pragma mark - KTPSettings
@@ -282,7 +308,8 @@ static UIViewController *ktp_topViewControllerInWindow(UIWindow *window) {
         return @"원하는 탭만 선택해 표시할 수 있으며, 변경 즉시 반영됩니다.";
     }
     if (section == 3) {
-        return @"홈 탭을 길게 누르면 언제든 이 설정 화면을 열 수 있습니다.";
+        return [NSString stringWithFormat:@"홈 탭 길게 누르기 또는 화면 아무 곳이나 세 손가락 길게 누르기로 이 설정을 열 수 있습니다.\n감지된 탭바: %@",
+                gKTPLastDetectedSummary ?: @"없음"];
     }
     return nil;
 }
@@ -473,9 +500,40 @@ static UIViewController *ktp_topViewControllerInWindow(UIWindow *window) {
 
 @end
 
-#pragma mark - Liquid Glass TabBar & Home Long-Press
+static void ktp_presentSettingsFromWindow(UIWindow *window) {
+    if (!window) return;
+    UIViewController *topVC = ktp_topViewControllerInWindow(window);
+    if (!topVC) return;
+    if ([topVC isKindOfClass:[KTPSettingsViewController class]]) return;
+    if ([topVC isKindOfClass:[UINavigationController class]] &&
+        [((UINavigationController *)topVC).topViewController isKindOfClass:[KTPSettingsViewController class]]) {
+        return;
+    }
+
+    if (@available(iOS 10.0, *)) {
+        UIImpactFeedbackGenerator *gen = [[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleMedium];
+        [gen impactOccurred];
+    }
+
+    KTPSettingsViewController *settingsVC = [[KTPSettingsViewController alloc] init];
+    UINavigationController *nav = [[UINavigationController alloc] initWithRootViewController:settingsVC];
+    nav.modalPresentationStyle = UIModalPresentationFormSheet;
+    [topVC presentViewController:nav animated:YES completion:nil];
+}
+
+#pragma mark - Generic Tab Bar Discovery, Visibility & Liquid Glass
+
+@interface KTPTabBarHandle : NSObject
+@property (nonatomic, weak) UIView *barView;
+@property (nonatomic, weak) UIView *itemsContainer;
+@property (nonatomic, strong) NSArray<UIView *> *tabItems;
+@end
+
+@implementation KTPTabBarHandle
+@end
 
 @interface KTPTabBarOrigState : NSObject
+@property (nonatomic, assign) BOOL isUITabBar;
 @property (nonatomic, assign) BOOL translucent;
 @property (nonatomic, strong) UIColor *backgroundColor;
 @property (nonatomic, strong) UIColor *barTintColor;
@@ -486,6 +544,25 @@ static UIViewController *ktp_topViewControllerInWindow(UIWindow *window) {
 @end
 
 @implementation KTPTabBarOrigState
+@end
+
+@interface KTPHomeLongPressDelegate : NSObject <UIGestureRecognizerDelegate>
++ (instancetype)shared;
+@end
+
+@implementation KTPHomeLongPressDelegate
++ (instancetype)shared {
+    static KTPHomeLongPressDelegate *instance = nil;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        instance = [[self alloc] init];
+    });
+    return instance;
+}
+- (BOOL)gestureRecognizer:(UIGestureRecognizer *)gestureRecognizer
+shouldRecognizeSimultaneouslyWithGestureRecognizer:(UIGestureRecognizer *)otherGestureRecognizer {
+    return YES;
+}
 @end
 
 static UIVisualEffect *ktp_createGlassEffect(void) {
@@ -513,126 +590,264 @@ static UIVisualEffect *ktp_createGlassEffect(void) {
     return [UIBlurEffect effectWithStyle:UIBlurEffectStyleLight];
 }
 
-static BOOL ktp_isDarkStyle(UITabBar *tabBar) {
+static BOOL ktp_isDarkStyle(UIView *view) {
     if (@available(iOS 13.0, *)) {
-        return tabBar.traitCollection.userInterfaceStyle == UIUserInterfaceStyleDark;
+        return view.traitCollection.userInterfaceStyle == UIUserInterfaceStyleDark;
     }
     return NO;
 }
 
-static void ktp_saveOrigStateIfNeeded(UITabBar *tabBar) {
-    if (objc_getAssociatedObject(tabBar, kKTPTabBarOrigStateKey)) return;
-    KTPTabBarOrigState *st = [[KTPTabBarOrigState alloc] init];
-    st.translucent = tabBar.translucent;
-    st.backgroundColor = tabBar.backgroundColor;
-    st.barTintColor = tabBar.barTintColor;
-    st.backgroundImage = tabBar.backgroundImage;
-    st.shadowImage = tabBar.shadowImage;
-    if (@available(iOS 13.0, *)) {
-        st.standardAppearance = tabBar.standardAppearance ? [tabBar.standardAppearance copy] : nil;
-        if (@available(iOS 15.0, *)) {
-            st.scrollEdgeAppearance = tabBar.scrollEdgeAppearance ? [tabBar.scrollEdgeAppearance copy] : nil;
-        }
+static void ktp_saveViewOrigPropsIfNeeded(UIView *v) {
+    if (!v) return;
+    if (!objc_getAssociatedObject(v, kKTPViewOrigBgColorKey)) {
+        id bg = v.backgroundColor ? (id)v.backgroundColor : (id)[NSNull null];
+        objc_setAssociatedObject(v, kKTPViewOrigBgColorKey, bg, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     }
-    objc_setAssociatedObject(tabBar, kKTPTabBarOrigStateKey, st, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    if (!objc_getAssociatedObject(v, kKTPViewOrigHiddenKey)) {
+        objc_setAssociatedObject(v, kKTPViewOrigHiddenKey, @(v.hidden), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
+    if (!objc_getAssociatedObject(v, kKTPViewOrigAlphaKey)) {
+        objc_setAssociatedObject(v, kKTPViewOrigAlphaKey, @(v.alpha), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
 }
 
-static void ktp_restoreOrigState(UITabBar *tabBar) {
-    KTPTabBarOrigState *st = objc_getAssociatedObject(tabBar, kKTPTabBarOrigStateKey);
-    if (!st) return;
-    tabBar.translucent = st.translucent;
-    tabBar.backgroundColor = st.backgroundColor;
-    tabBar.barTintColor = st.barTintColor;
-    tabBar.backgroundImage = st.backgroundImage;
-    tabBar.shadowImage = st.shadowImage;
-    if (@available(iOS 13.0, *)) {
-        if (st.standardAppearance) {
-            tabBar.standardAppearance = [(UITabBarAppearance *)st.standardAppearance copy];
-        }
-        if (@available(iOS 15.0, *)) {
-            tabBar.scrollEdgeAppearance = st.scrollEdgeAppearance
-                ? [(UITabBarAppearance *)st.scrollEdgeAppearance copy]
-                : nil;
+static void ktp_restoreViewOrigProps(UIView *v) {
+    if (!v) return;
+    id bg = objc_getAssociatedObject(v, kKTPViewOrigBgColorKey);
+    if (bg) {
+        v.backgroundColor = [bg isKindOfClass:[UIColor class]] ? (UIColor *)bg : nil;
+    }
+    NSNumber *hid = objc_getAssociatedObject(v, kKTPViewOrigHiddenKey);
+    if (hid) {
+        v.hidden = [hid boolValue];
+    }
+    NSNumber *alp = objc_getAssociatedObject(v, kKTPViewOrigAlphaKey);
+    if (alp) {
+        v.alpha = (CGFloat)[alp doubleValue];
+    }
+}
+
+static void ktp_saveOrigStateIfNeeded(UIView *barView) {
+    if (objc_getAssociatedObject(barView, kKTPBarOrigStateKey)) return;
+    KTPTabBarOrigState *st = [[KTPTabBarOrigState alloc] init];
+    st.backgroundColor = barView.backgroundColor;
+    if ([barView isKindOfClass:[UITabBar class]]) {
+        UITabBar *tb = (UITabBar *)barView;
+        st.isUITabBar = YES;
+        st.translucent = tb.translucent;
+        st.barTintColor = tb.barTintColor;
+        st.backgroundImage = tb.backgroundImage;
+        st.shadowImage = tb.shadowImage;
+        if (@available(iOS 13.0, *)) {
+            st.standardAppearance = tb.standardAppearance ? [tb.standardAppearance copy] : nil;
+            if (@available(iOS 15.0, *)) {
+                st.scrollEdgeAppearance = tb.scrollEdgeAppearance ? [tb.scrollEdgeAppearance copy] : nil;
+            }
         }
     }
-    UIView *shadowContainer = objc_getAssociatedObject(tabBar, kKTPTabBarShadowViewKey);
+    objc_setAssociatedObject(barView, kKTPBarOrigStateKey, st, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+}
+
+static BOOL ktp_viewContainsAnyTabItem(UIView *view, NSSet<UIView *> *itemSet) {
+    if (!view || itemSet.count == 0) return NO;
+    for (UIView *item in itemSet) {
+        if (item == view || [item isDescendantOfView:view]) {
+            return YES;
+        }
+    }
+    return NO;
+}
+
+static void ktp_restoreOrigState(UIView *barView, UIView *itemsContainer, NSArray<UIView *> *tabItems) {
+    KTPTabBarOrigState *st = objc_getAssociatedObject(barView, kKTPBarOrigStateKey);
+    if (st) {
+        barView.backgroundColor = st.backgroundColor;
+        if (st.isUITabBar && [barView isKindOfClass:[UITabBar class]]) {
+            UITabBar *tb = (UITabBar *)barView;
+            tb.translucent = st.translucent;
+            tb.barTintColor = st.barTintColor;
+            tb.backgroundImage = st.backgroundImage;
+            tb.shadowImage = st.shadowImage;
+            if (@available(iOS 13.0, *)) {
+                if (st.standardAppearance) {
+                    tb.standardAppearance = [(UITabBarAppearance *)st.standardAppearance copy];
+                }
+                if (@available(iOS 15.0, *)) {
+                    tb.scrollEdgeAppearance = st.scrollEdgeAppearance
+                        ? [(UITabBarAppearance *)st.scrollEdgeAppearance copy]
+                        : nil;
+                }
+            }
+        }
+    }
+
+    UIView *shadowContainer = objc_getAssociatedObject(barView, kKTPBarShadowViewKey);
     if (shadowContainer) {
         shadowContainer.hidden = YES;
     }
-    for (UIView *sub in tabBar.subviews) {
+
+    if ([itemsContainer isKindOfClass:[UIStackView class]]) {
+        NSValue *origMarginsVal = objc_getAssociatedObject(itemsContainer, kKTPStackOrigMarginsKey);
+        if (origMarginsVal) {
+            ((UIStackView *)itemsContainer).layoutMargins = [origMarginsVal UIEdgeInsetsValue];
+        }
+    }
+
+    for (UIView *sub in barView.subviews) {
         if (sub == shadowContainer) continue;
-        NSString *clsName = NSStringFromClass([sub class]);
-        if ([clsName containsString:@"_UIBarBackground"] ||
-            [clsName containsString:@"TabBarBackground"]) {
-            sub.hidden = NO;
-            sub.alpha = 1.0;
-        }
+        ktp_restoreViewOrigProps(sub);
+    }
+    if (itemsContainer && itemsContainer != barView) {
+        ktp_restoreViewOrigProps(itemsContainer);
     }
 }
 
-static void ktp_clearBarBackground(UITabBar *tabBar) {
-    tabBar.translucent = YES;
-    tabBar.backgroundColor = [UIColor clearColor];
-    tabBar.barTintColor = [UIColor clearColor];
-    tabBar.backgroundImage = [[UIImage alloc] init];
-    tabBar.shadowImage = [[UIImage alloc] init];
+static void ktp_clearBarBackground(UIView *barView, UIView *shadowContainer, UIView *itemsContainer, NSArray<UIView *> *tabItems) {
+    barView.backgroundColor = [UIColor clearColor];
 
-    if (@available(iOS 13.0, *)) {
-        UITabBarAppearance *appearance = tabBar.standardAppearance
-            ? [tabBar.standardAppearance copy]
-            : [[UITabBarAppearance alloc] init];
-        [appearance configureWithTransparentBackground];
-        appearance.backgroundColor = [UIColor clearColor];
-        appearance.backgroundEffect = nil;
-        appearance.shadowColor = [UIColor clearColor];
-        appearance.shadowImage = [[UIImage alloc] init];
-        tabBar.standardAppearance = appearance;
-        if (@available(iOS 15.0, *)) {
-            tabBar.scrollEdgeAppearance = appearance;
+    if ([barView isKindOfClass:[UITabBar class]]) {
+        UITabBar *tb = (UITabBar *)barView;
+        tb.translucent = YES;
+        tb.barTintColor = [UIColor clearColor];
+        tb.backgroundImage = [[UIImage alloc] init];
+        tb.shadowImage = [[UIImage alloc] init];
+        if (@available(iOS 13.0, *)) {
+            UITabBarAppearance *appearance = tb.standardAppearance
+                ? [tb.standardAppearance copy]
+                : [[UITabBarAppearance alloc] init];
+            [appearance configureWithTransparentBackground];
+            appearance.backgroundColor = [UIColor clearColor];
+            appearance.backgroundEffect = nil;
+            appearance.shadowColor = [UIColor clearColor];
+            appearance.shadowImage = [[UIImage alloc] init];
+            tb.standardAppearance = appearance;
+            if (@available(iOS 15.0, *)) {
+                tb.scrollEdgeAppearance = appearance;
+            }
         }
     }
-}
 
-static void ktp_hideOpaqueBackgroundSubviews(UITabBar *tabBar, UIView *shadowContainer) {
-    CGFloat barW = tabBar.bounds.size.width;
-    for (UIView *sub in tabBar.subviews) {
+    NSSet<UIView *> *itemSet = [NSSet setWithArray:tabItems ?: @[]];
+    CGFloat barW = barView.bounds.size.width;
+
+    for (UIView *sub in barView.subviews) {
         if (sub == shadowContainer) continue;
         if ([sub isKindOfClass:[UIControl class]]) continue;
+        if ([itemSet containsObject:sub]) continue;
 
         NSString *clsName = NSStringFromClass([sub class]);
         if ([clsName containsString:@"_UIBarBackground"] ||
             [clsName containsString:@"TabBarBackground"]) {
+            ktp_saveViewOrigPropsIfNeeded(sub);
             sub.hidden = YES;
             sub.alpha = 0.0;
             continue;
         }
 
-        if (barW > 0 && sub.frame.size.width >= barW * 0.90 && sub.subviews.count <= 2) {
-            UIColor *bg = sub.backgroundColor;
-            if (bg) {
+        BOOL containsItems = ktp_viewContainsAnyTabItem(sub, itemSet);
+        if (!containsItems) {
+            // Hide 1px top hairline / separator or standalone opaque background views.
+            if (barW > 0 && sub.frame.size.width >= barW * 0.85) {
+                if (sub.frame.size.height <= 2.5 || [sub isKindOfClass:[UIVisualEffectView class]]) {
+                    ktp_saveViewOrigPropsIfNeeded(sub);
+                    sub.hidden = YES;
+                    sub.alpha = 0.0;
+                    continue;
+                }
+                if (sub.backgroundColor) {
+                    CGFloat alpha = 0.0;
+                    if ([sub.backgroundColor getRed:NULL green:NULL blue:NULL alpha:&alpha] && alpha > 0.05) {
+                        ktp_saveViewOrigPropsIfNeeded(sub);
+                        sub.backgroundColor = [UIColor clearColor];
+                    }
+                }
+            }
+        } else {
+            // Clear backgroundColor on wrapper container holding the tab items so glass shows cleanly.
+            if (sub.backgroundColor) {
                 CGFloat alpha = 0.0;
-                if ([bg getRed:NULL green:NULL blue:NULL alpha:&alpha] && alpha > 0.05) {
+                if ([sub.backgroundColor getRed:NULL green:NULL blue:NULL alpha:&alpha] && alpha > 0.05) {
+                    ktp_saveViewOrigPropsIfNeeded(sub);
                     sub.backgroundColor = [UIColor clearColor];
                 }
             }
         }
     }
+
+    if (itemsContainer && itemsContainer != barView && itemsContainer.backgroundColor) {
+        CGFloat alpha = 0.0;
+        if ([itemsContainer.backgroundColor getRed:NULL green:NULL blue:NULL alpha:&alpha] && alpha > 0.05) {
+            ktp_saveViewOrigPropsIfNeeded(itemsContainer);
+            itemsContainer.backgroundColor = [UIColor clearColor];
+        }
+    }
 }
 
-static void ktp_applyGlass(UITabBar *tabBar) {
-    if (!tabBar.window || CGRectIsEmpty(tabBar.bounds)) return;
+static void ktp_applyTabVisibilityToHandle(KTPTabBarHandle *handle) {
+    UIView *barView = handle.barView;
+    UIView *itemsContainer = handle.itemsContainer;
+    NSArray<UIView *> *tabItems = handle.tabItems;
+    if (!barView || !barView.window || CGRectIsEmpty(barView.bounds)) return;
+    if (tabItems.count != 5) return;
 
-    ktp_saveOrigStateIfNeeded(tabBar);
+    KTPSettings *s = [KTPSettings shared];
+    NSMutableArray<UIView *> *visible = [NSMutableArray array];
+
+    for (NSUInteger i = 0; i < tabItems.count; i++) {
+        UIView *item = tabItems[i];
+        BOOL show = [s isTabVisibleAtIndex:(NSInteger)i];
+        item.hidden = !show;
+        item.userInteractionEnabled = show;
+        if (show) {
+            [visible addObject:item];
+        }
+    }
+
+    if (visible.count == 0) return;
+
+    CGFloat pad = s.glassTabBarEnabled ? s.glassMargin : 0.0;
+
+    if ([itemsContainer isKindOfClass:[UIStackView class]]) {
+        UIStackView *sv = (UIStackView *)itemsContainer;
+        if (!objc_getAssociatedObject(sv, kKTPStackOrigMarginsKey)) {
+            objc_setAssociatedObject(sv, kKTPStackOrigMarginsKey,
+                                     [NSValue valueWithUIEdgeInsets:sv.layoutMargins],
+                                     OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        }
+        UIEdgeInsets margins = sv.layoutMargins;
+        margins.left = pad;
+        margins.right = pad;
+        sv.layoutMarginsRelativeArrangement = YES;
+        sv.layoutMargins = margins;
+    } else if (itemsContainer) {
+        CGFloat containerW = itemsContainer.bounds.size.width;
+        if (containerW <= 0) containerW = barView.bounds.size.width;
+        CGFloat availW = MAX(0.0, containerW - pad * 2.0);
+        CGFloat itemW = availW / (CGFloat)visible.count;
+
+        for (NSUInteger i = 0; i < visible.count; i++) {
+            UIView *item = visible[i];
+            CGRect f = item.frame;
+            f.origin.x = pad + itemW * (CGFloat)i;
+            f.size.width = itemW;
+            item.frame = f;
+        }
+    }
+}
+
+static void ktp_applyGlassToHandle(KTPTabBarHandle *handle) {
+    UIView *barView = handle.barView;
+    if (!barView || !barView.window || CGRectIsEmpty(barView.bounds)) return;
+
+    ktp_saveOrigStateIfNeeded(barView);
 
     if (![KTPSettings shared].glassTabBarEnabled) {
-        ktp_restoreOrigState(tabBar);
+        ktp_restoreOrigState(barView, handle.itemsContainer, handle.tabItems);
         return;
     }
 
-    ktp_clearBarBackground(tabBar);
-
-    UIView *shadowContainer = objc_getAssociatedObject(tabBar, kKTPTabBarShadowViewKey);
-    UIVisualEffectView *glassView = objc_getAssociatedObject(tabBar, kKTPTabBarGlassViewKey);
+    UIView *shadowContainer = objc_getAssociatedObject(barView, kKTPBarShadowViewKey);
+    UIVisualEffectView *glassView = objc_getAssociatedObject(barView, kKTPBarGlassViewKey);
 
     if (!shadowContainer) {
         shadowContainer = [[UIView alloc] initWithFrame:CGRectZero];
@@ -650,40 +865,41 @@ static void ktp_applyGlass(UITabBar *tabBar) {
             shadowContainer.layer.cornerCurve = kCACornerCurveContinuous;
         }
         [shadowContainer addSubview:glassView];
-        [tabBar insertSubview:shadowContainer atIndex:0];
+        [barView insertSubview:shadowContainer atIndex:0];
 
-        objc_setAssociatedObject(tabBar, kKTPTabBarShadowViewKey, shadowContainer, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-        objc_setAssociatedObject(tabBar, kKTPTabBarGlassViewKey, glassView, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        objc_setAssociatedObject(barView, kKTPBarShadowViewKey, shadowContainer, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        objc_setAssociatedObject(barView, kKTPBarGlassViewKey, glassView, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     }
 
     shadowContainer.hidden = NO;
-    ktp_hideOpaqueBackgroundSubviews(tabBar, shadowContainer);
+    ktp_clearBarBackground(barView, shadowContainer, handle.itemsContainer, handle.tabItems);
 
-    CGRect buttonsUnion = CGRectNull;
-    for (UIView *sub in tabBar.subviews) {
-        if (![sub isKindOfClass:[UIControl class]] || sub.hidden || sub.alpha < 0.05) continue;
-        if (CGRectIsEmpty(sub.frame)) continue;
-        buttonsUnion = CGRectIsNull(buttonsUnion) ? sub.frame : CGRectUnion(buttonsUnion, sub.frame);
+    CGRect itemsUnion = CGRectNull;
+    for (UIView *item in handle.tabItems) {
+        if (!item || item.hidden || item.alpha < 0.05) continue;
+        CGRect r = [item convertRect:item.bounds toView:barView];
+        if (CGRectIsEmpty(r)) continue;
+        itemsUnion = CGRectIsNull(itemsUnion) ? r : CGRectUnion(itemsUnion, r);
     }
 
-    CGFloat barW = tabBar.bounds.size.width;
-    CGFloat barH = tabBar.bounds.size.height;
+    CGFloat barW = barView.bounds.size.width;
+    CGFloat barH = barView.bounds.size.height;
     CGFloat bottomInset = 0.0;
     if (@available(iOS 11.0, *)) {
-        bottomInset = tabBar.safeAreaInsets.bottom;
+        bottomInset = barView.safeAreaInsets.bottom;
     }
 
     CGFloat margin = [KTPSettings shared].glassMargin;
     CGFloat desiredH = [KTPSettings shared].glassHeight;
 
     CGRect pillFrame;
-    if (!CGRectIsNull(buttonsUnion) && buttonsUnion.size.width > 40.0) {
-        CGFloat x = MAX(6.0, MIN(CGRectGetMinX(buttonsUnion) - 8.0, margin));
-        CGFloat right = MIN(barW - 6.0, MAX(CGRectGetMaxX(buttonsUnion) + 8.0, barW - margin));
+    if (!CGRectIsNull(itemsUnion) && itemsUnion.size.width > 20.0) {
+        CGFloat x = MAX(6.0, MIN(CGRectGetMinX(itemsUnion) - 8.0, margin));
+        CGFloat right = MIN(barW - 6.0, MAX(CGRectGetMaxX(itemsUnion) + 8.0, barW - margin));
         CGFloat w = MAX(0.0, right - x);
         CGFloat maxAllowedH = MAX(48.0, barH - MAX(bottomInset * 0.25, 0.0));
-        CGFloat h = MIN(MAX(desiredH, buttonsUnion.size.height + 4.0), maxAllowedH);
-        CGFloat y = CGRectGetMidY(buttonsUnion) - h * 0.5;
+        CGFloat h = MIN(MAX(desiredH, itemsUnion.size.height + 4.0), maxAllowedH);
+        CGFloat y = CGRectGetMidY(itemsUnion) - h * 0.5;
         y = MAX(0.0, MIN(y, barH - h));
         pillFrame = CGRectMake(x, y, w, h);
     } else {
@@ -698,7 +914,7 @@ static void ktp_applyGlass(UITabBar *tabBar) {
     glassView.frame = shadowContainer.bounds;
     glassView.layer.cornerRadius = radius;
 
-    BOOL isDark = ktp_isDarkStyle(tabBar);
+    BOOL isDark = ktp_isDarkStyle(barView);
     shadowContainer.layer.shadowColor = [UIColor blackColor].CGColor;
     shadowContainer.layer.shadowOpacity = isDark ? 0.35f : 0.14f;
     shadowContainer.layer.shadowPath =
@@ -717,146 +933,232 @@ static void ktp_applyGlass(UITabBar *tabBar) {
         glassView.backgroundColor = [UIColor clearColor];
     }
 
-    [tabBar sendSubviewToBack:shadowContainer];
+    [barView sendSubviewToBack:shadowContainer];
 }
 
-static void ktp_registerTabBar(UITabBar *tabBar) {
-    if (!gKTPActiveTabBars) {
-        gKTPActiveTabBars = [NSHashTable weakObjectsHashTable];
+static void ktp_applyAllToHandle(KTPTabBarHandle *handle) {
+    if (!handle || !handle.barView || gKTPInLayoutApply) return;
+    gKTPInLayoutApply = YES;
+    ktp_applyTabVisibilityToHandle(handle);
+    ktp_applyGlassToHandle(handle);
+    gKTPInLayoutApply = NO;
+}
+
+static void ktp_swizzleBarLayoutSubviewsIfCustom(Class cls) {
+    if (!cls) return;
+    if (cls == [UIView class] || cls == [UIStackView class] || cls == [UITabBar class]) return;
+
+    NSString *clsName = NSStringFromClass(cls);
+    if (!gKTPSwizzledBarClasses) {
+        gKTPSwizzledBarClasses = [NSMutableSet set];
     }
-    [gKTPActiveTabBars addObject:tabBar];
+    if ([gKTPSwizzledBarClasses containsObject:clsName]) return;
+    [gKTPSwizzledBarClasses addObject:clsName];
+
+    SEL sel = @selector(layoutSubviews);
+    Method origMethod = class_getInstanceMethod(cls, sel);
+    if (!origMethod) return;
+
+    IMP origIMP = method_getImplementation(origMethod);
+    const char *types = method_getTypeEncoding(origMethod);
+    id block = ^(UIView *selfView) {
+        ((void (*)(id, SEL))origIMP)(selfView, sel);
+        KTPTabBarHandle *h = objc_getAssociatedObject(selfView, kKTPBarHandleKey);
+        if (h) {
+            ktp_applyAllToHandle(h);
+        }
+    };
+    IMP newIMP = imp_implementationWithBlock(block);
+    if (!class_addMethod(cls, sel, newIMP, types)) {
+        method_setImplementation(origMethod, newIMP);
+    }
 }
 
-static void ktp_presentSettingsFromWindow(UIWindow *window) {
-    if (!window) return;
-    UIViewController *topVC = ktp_topViewControllerInWindow(window);
-    if (!topVC) return;
-    if ([topVC isKindOfClass:[KTPSettingsViewController class]]) return;
-    if ([topVC isKindOfClass:[UINavigationController class]] &&
-        [((UINavigationController *)topVC).topViewController isKindOfClass:[KTPSettingsViewController class]]) {
+static void ktp_registerBarHandle(KTPTabBarHandle *handle) {
+    if (!handle || !handle.barView) return;
+    if (!gKTPActiveBarViews) {
+        gKTPActiveBarViews = [NSHashTable weakObjectsHashTable];
+    }
+    [gKTPActiveBarViews addObject:handle.barView];
+    objc_setAssociatedObject(handle.barView, kKTPBarHandleKey, handle, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+
+    if (handle.tabItems.count > 0) {
+        gKTPLastDetectedSummary = [NSString stringWithFormat:@"%@ (%lu개)",
+                                   NSStringFromClass([handle.barView class]),
+                                   (unsigned long)handle.tabItems.count];
+    } else {
+        gKTPLastDetectedSummary = [NSString stringWithFormat:@"%@", NSStringFromClass([handle.barView class])];
+    }
+
+    if (!objc_getAssociatedObject(handle.barView, kKTPBarLongPressKey)) {
+        UILongPressGestureRecognizer *lp =
+            [[UILongPressGestureRecognizer alloc] initWithTarget:handle.barView action:@selector(ktp_handleHomeLongPress:)];
+        lp.minimumPressDuration = 0.60;
+        lp.cancelsTouchesInView = NO;
+        lp.delaysTouchesBegan = NO;
+        lp.delaysTouchesEnded = NO;
+        lp.delegate = [KTPHomeLongPressDelegate shared];
+        [handle.barView addGestureRecognizer:lp];
+        objc_setAssociatedObject(handle.barView, kKTPBarLongPressKey, lp, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
+
+    ktp_swizzleBarLayoutSubviewsIfCustom([handle.barView class]);
+}
+
+@implementation UIView (KaTalkPlusBarLongPress)
+
+- (void)ktp_handleHomeLongPress:(UILongPressGestureRecognizer *)gr {
+    if (gr.state != UIGestureRecognizerStateBegan) return;
+    if (!self.window || CGRectIsEmpty(self.bounds)) return;
+    CGPoint pt = [gr locationInView:self];
+    if (pt.x > self.bounds.size.width * 0.24) return;
+    ktp_presentSettingsFromWindow(self.window);
+}
+
+@end
+
+static NSArray<UIView *> *ktp_sortedLeftToRight(NSArray<UIView *> *views, UIView *coordView) {
+    return [views sortedArrayUsingComparator:^NSComparisonResult(UIView *a, UIView *b) {
+        CGFloat xa = CGRectGetMinX([a convertRect:a.bounds toView:coordView]);
+        CGFloat xb = CGRectGetMinX([b convertRect:b.bounds toView:coordView]);
+        if (xa < xb) return NSOrderedAscending;
+        if (xa > xb) return NSOrderedDescending;
+        return NSOrderedSame;
+    }];
+}
+
+static BOOL ktp_looksLikeFiveTabRow(NSArray<UIView *> *children, UIView *window) {
+    if (children.count != 5) return NO;
+    CGFloat winW = window.bounds.size.width;
+    if (winW <= 0) return NO;
+
+    CGFloat firstMidY = 0.0;
+    for (NSUInteger i = 0; i < 5; i++) {
+        UIView *c = children[i];
+        if (c.alpha < 0.05) return NO;
+        CGRect r = [c convertRect:c.bounds toView:window];
+        if (r.size.width < winW * 0.10 || r.size.width > winW * 0.30) return NO;
+        if (r.size.height < 32.0) return NO;
+        if (i == 0) {
+            firstMidY = CGRectGetMidY(r);
+        } else if (fabs(CGRectGetMidY(r) - firstMidY) > 16.0) {
+            return NO;
+        }
+    }
+    return YES;
+}
+
+static UIView *ktp_findOuterBarView(UIView *container, UIView *window, CGFloat bottomSafe) {
+    CGFloat winW = window.bounds.size.width;
+    CGFloat maxH = bottomSafe + 96.0;
+    UIView *cur = container;
+    while (cur.superview && cur.superview != window) {
+        UIView *parent = cur.superview;
+        CGRect pr = [parent convertRect:parent.bounds toView:window];
+        if (pr.size.width >= winW * 0.85 && pr.size.height <= maxH && pr.size.height >= 40.0) {
+            cur = parent;
+        } else {
+            break;
+        }
+    }
+    return cur;
+}
+
+static KTPTabBarHandle *ktp_handleForUITabBar(UITabBar *tb) {
+    KTPTabBarHandle *existing = objc_getAssociatedObject(tb, kKTPBarHandleKey);
+    if (existing && existing.tabItems.count == 5) {
+        return existing;
+    }
+
+    NSMutableArray<UIView *> *controls = [NSMutableArray array];
+    for (UIView *sub in tb.subviews) {
+        if ([sub isKindOfClass:[UIControl class]]) {
+            [controls addObject:sub];
+        }
+    }
+
+    KTPTabBarHandle *handle = [[KTPTabBarHandle alloc] init];
+    handle.barView = tb;
+    handle.itemsContainer = tb;
+    handle.tabItems = (controls.count == 5) ? ktp_sortedLeftToRight(controls, tb) : controls;
+    return handle;
+}
+
+static void ktp_scanCustomTabBarInView(UIView *view, UIView *window, CGFloat bottomSafe, NSMutableArray<KTPTabBarHandle *> *outHandles) {
+    if (!view || view.hidden || view.alpha < 0.05) return;
+
+    if ([view isKindOfClass:[UITabBar class]]) {
+        [outHandles addObject:ktp_handleForUITabBar((UITabBar *)view)];
         return;
     }
 
-    if (@available(iOS 10.0, *)) {
-        UIImpactFeedbackGenerator *gen = [[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleMedium];
-        [gen impactOccurred];
-    }
+    CGFloat winW = window.bounds.size.width;
+    CGFloat winH = window.bounds.size.height;
+    CGRect r = [view convertRect:view.bounds toView:window];
 
-    KTPSettingsViewController *settingsVC = [[KTPSettingsViewController alloc] init];
-    UINavigationController *nav = [[UINavigationController alloc] initWithRootViewController:settingsVC];
-    nav.modalPresentationStyle = UIModalPresentationFormSheet;
-    [topVC presentViewController:nav animated:YES completion:nil];
-}
+    BOOL inBottomZone = (r.size.width >= winW * 0.85 &&
+                         r.size.height >= 40.0 &&
+                         r.size.height <= bottomSafe + 96.0 &&
+                         CGRectGetMaxY(r) >= winH - bottomSafe - 16.0);
 
-@interface KTPHomeLongPressDelegate : NSObject <UIGestureRecognizerDelegate>
-+ (instancetype)shared;
-@end
-
-@implementation KTPHomeLongPressDelegate
-+ (instancetype)shared {
-    static KTPHomeLongPressDelegate *instance = nil;
-    static dispatch_once_t onceToken;
-    dispatch_once(&onceToken, ^{
-        instance = [[self alloc] init];
-    });
-    return instance;
-}
-- (BOOL)gestureRecognizer:(UIGestureRecognizer *)gestureRecognizer
-shouldRecognizeSimultaneouslyWithGestureRecognizer:(UIGestureRecognizer *)otherGestureRecognizer {
-    return YES;
-}
-@end
-
-static void ktp_attachHomeLongPressIfNeeded(UITabBar *tabBar) {
-    if (objc_getAssociatedObject(tabBar, kKTPTabBarLongPressKey)) return;
-
-    UILongPressGestureRecognizer *lp =
-        [[UILongPressGestureRecognizer alloc] initWithTarget:tabBar action:@selector(ktp_handleHomeLongPress:)];
-    lp.minimumPressDuration = 0.60;
-    lp.cancelsTouchesInView = NO;
-    lp.delaysTouchesBegan = NO;
-    lp.delaysTouchesEnded = NO;
-    lp.delegate = [KTPHomeLongPressDelegate shared];
-    [tabBar addGestureRecognizer:lp];
-    objc_setAssociatedObject(tabBar, kKTPTabBarLongPressKey, lp, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-}
-
-static void ktp_applyTabVisibility(UITabBar *tabBar) {
-    if (!tabBar.window || CGRectIsEmpty(tabBar.bounds)) return;
-
-    NSMutableArray<UIControl *> *buttons = [NSMutableArray array];
-    for (UIView *sub in tabBar.subviews) {
-        if ([sub isKindOfClass:[UIControl class]]) {
-            [buttons addObject:(UIControl *)sub];
-        }
-    }
-    if (buttons.count != 5) return;
-
-    NSMutableSet<NSNumber *> *used = [NSMutableSet set];
-    NSMutableArray<UIControl *> *untagged = [NSMutableArray array];
-    for (UIControl *btn in buttons) {
-        NSNumber *idxNum = objc_getAssociatedObject(btn, kKTPTabButtonOrigIndexKey);
-        if (idxNum) {
-            [used addObject:idxNum];
+    if (inBottomZone) {
+        if ([view isKindOfClass:[UIStackView class]]) {
+            UIStackView *sv = (UIStackView *)view;
+            if (sv.axis == UILayoutConstraintAxisHorizontal &&
+                sv.arrangedSubviews.count == 5 &&
+                ktp_looksLikeFiveTabRow(sv.arrangedSubviews, window)) {
+                KTPTabBarHandle *h = [[KTPTabBarHandle alloc] init];
+                h.itemsContainer = sv;
+                h.barView = ktp_findOuterBarView(sv, window, bottomSafe);
+                h.tabItems = ktp_sortedLeftToRight(sv.arrangedSubviews, window);
+                [outHandles addObject:h];
+                return;
+            }
         } else {
-            [untagged addObject:btn];
-        }
-    }
-
-    if (untagged.count > 0) {
-        [untagged sortUsingComparator:^NSComparisonResult(UIControl *a, UIControl *b) {
-            CGFloat xa = CGRectGetMinX(a.frame);
-            CGFloat xb = CGRectGetMinX(b.frame);
-            if (xa < xb) return NSOrderedAscending;
-            if (xa > xb) return NSOrderedDescending;
-            return NSOrderedSame;
-        }];
-        NSMutableArray<NSNumber *> *available = [NSMutableArray array];
-        for (NSInteger i = 0; i < 5; i++) {
-            NSNumber *n = @(i);
-            if (![used containsObject:n]) {
-                [available addObject:n];
+            NSMutableArray<UIView *> *candidates = [NSMutableArray array];
+            for (UIView *sub in view.subviews) {
+                UIView *shadow = objc_getAssociatedObject(view, kKTPBarShadowViewKey);
+                if (sub == shadow) continue;
+                CGRect sr = [sub convertRect:sub.bounds toView:window];
+                if (sr.size.width >= winW * 0.10 && sr.size.width <= winW * 0.30 && sr.size.height >= 32.0) {
+                    [candidates addObject:sub];
+                }
+            }
+            if (candidates.count == 5 && ktp_looksLikeFiveTabRow(candidates, window)) {
+                KTPTabBarHandle *h = [[KTPTabBarHandle alloc] init];
+                h.itemsContainer = view;
+                h.barView = ktp_findOuterBarView(view, window, bottomSafe);
+                h.tabItems = ktp_sortedLeftToRight(candidates, window);
+                [outHandles addObject:h];
+                return;
             }
         }
-        NSUInteger count = MIN(untagged.count, available.count);
-        for (NSUInteger i = 0; i < count; i++) {
-            objc_setAssociatedObject(untagged[i], kKTPTabButtonOrigIndexKey, available[i], OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-        }
     }
 
-    [buttons sortUsingComparator:^NSComparisonResult(UIControl *a, UIControl *b) {
-        NSInteger ia = [objc_getAssociatedObject(a, kKTPTabButtonOrigIndexKey) integerValue];
-        NSInteger ib = [objc_getAssociatedObject(b, kKTPTabButtonOrigIndexKey) integerValue];
-        if (ia < ib) return NSOrderedAscending;
-        if (ia > ib) return NSOrderedDescending;
-        return NSOrderedSame;
-    }];
+    for (UIView *sub in view.subviews) {
+        ktp_scanCustomTabBarInView(sub, window, bottomSafe, outHandles);
+    }
+}
 
-    KTPSettings *s = [KTPSettings shared];
-    NSMutableArray<UIControl *> *visible = [NSMutableArray array];
-    for (UIControl *btn in buttons) {
-        NSInteger origIdx = [objc_getAssociatedObject(btn, kKTPTabButtonOrigIndexKey) integerValue];
-        BOOL show = [s isTabVisibleAtIndex:origIdx];
-        btn.hidden = !show;
-        btn.userInteractionEnabled = show;
-        if (show) {
-            [visible addObject:btn];
-        }
+static void ktp_discoverTabBarsInWindow(UIWindow *window) {
+    if (!window || window.hidden || CGRectIsEmpty(window.bounds)) return;
+    CGFloat bottomSafe = 0.0;
+    if (@available(iOS 11.0, *)) {
+        bottomSafe = window.safeAreaInsets.bottom;
     }
 
-    if (visible.count == 0) return;
+    NSMutableArray<KTPTabBarHandle *> *found = [NSMutableArray array];
+    ktp_scanCustomTabBarInView(window, window, bottomSafe, found);
 
-    CGFloat barW = tabBar.bounds.size.width;
-    CGFloat pad = s.glassTabBarEnabled ? s.glassMargin : 0.0;
-    CGFloat availW = MAX(0.0, barW - pad * 2.0);
-    CGFloat itemW = availW / (CGFloat)visible.count;
+    for (KTPTabBarHandle *h in found) {
+        ktp_registerBarHandle(h);
+        ktp_applyAllToHandle(h);
+    }
+}
 
-    for (NSUInteger i = 0; i < visible.count; i++) {
-        UIControl *btn = visible[i];
-        CGRect f = btn.frame;
-        f.origin.x = pad + itemW * (CGFloat)i;
-        f.size.width = itemW;
-        btn.frame = f;
+static void ktp_discoverAllTabBars(void) {
+    for (UIWindow *win in ktp_allWindows()) {
+        ktp_discoverTabBarsInWindow(win);
     }
 }
 
@@ -864,30 +1166,18 @@ static void ktp_applyTabVisibility(UITabBar *tabBar) {
 
 - (void)ktp_layoutSubviews {
     [self ktp_layoutSubviews];
-    ktp_registerTabBar(self);
-    ktp_attachHomeLongPressIfNeeded(self);
-    ktp_applyTabVisibility(self);
-    ktp_applyGlass(self);
+    KTPTabBarHandle *h = ktp_handleForUITabBar(self);
+    ktp_registerBarHandle(h);
+    ktp_applyAllToHandle(h);
 }
 
 - (void)ktp_didMoveToWindow {
     [self ktp_didMoveToWindow];
-    ktp_registerTabBar(self);
-    ktp_attachHomeLongPressIfNeeded(self);
-    ktp_applyTabVisibility(self);
-    ktp_applyGlass(self);
-}
-
-- (void)ktp_handleHomeLongPress:(UILongPressGestureRecognizer *)gr {
-    if (gr.state != UIGestureRecognizerStateBegan) return;
-    if (!self.window || CGRectIsEmpty(self.bounds)) return;
-
-    CGPoint pt = [gr locationInView:self];
-    if (pt.x > self.bounds.size.width * 0.24) {
-        return;
+    if (self.window) {
+        KTPTabBarHandle *h = ktp_handleForUITabBar(self);
+        ktp_registerBarHandle(h);
+        ktp_applyAllToHandle(h);
     }
-
-    ktp_presentSettingsFromWindow(self.window);
 }
 
 @end
@@ -939,16 +1229,26 @@ static void ktp_applyTabVisibility(UITabBar *tabBar) {
 
     dispatch_async(dispatch_get_main_queue(), ^{
         [self attachToAllWindows];
+        ktp_discoverAllTabBars();
+    });
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.8 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        ktp_discoverAllTabBars();
+    });
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(2.0 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        ktp_discoverAllTabBars();
     });
 }
 
 - (void)handleSettingsChanged:(NSNotification *)note {
     dispatch_async(dispatch_get_main_queue(), ^{
-        if (gKTPActiveTabBars) {
-            for (UITabBar *tb in gKTPActiveTabBars.allObjects) {
-                ktp_applyTabVisibility(tb);
-                ktp_applyGlass(tb);
-                [tb setNeedsLayout];
+        ktp_discoverAllTabBars();
+        if (gKTPActiveBarViews) {
+            for (UIView *bv in gKTPActiveBarViews.allObjects) {
+                KTPTabBarHandle *h = objc_getAssociatedObject(bv, kKTPBarHandleKey);
+                if (h) {
+                    ktp_applyAllToHandle(h);
+                    [bv setNeedsLayout];
+                }
             }
         }
         [self ensureSelectedTabIsVisible];
@@ -956,21 +1256,8 @@ static void ktp_applyTabVisibility(UITabBar *tabBar) {
 }
 
 - (void)ensureSelectedTabIsVisible {
-    NSMutableArray<UIWindow *> *windows = [NSMutableArray array];
-    if (@available(iOS 13.0, *)) {
-        for (UIScene *scene in [UIApplication sharedApplication].connectedScenes) {
-            if (![scene isKindOfClass:[UIWindowScene class]]) continue;
-            UIWindowScene *ws = (UIWindowScene *)scene;
-            [windows addObjectsFromArray:ws.windows];
-        }
-    } else {
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wdeprecated-declarations"
-        [windows addObjectsFromArray:[UIApplication sharedApplication].windows];
-#pragma clang diagnostic pop
-    }
     KTPSettings *s = [KTPSettings shared];
-    for (UIWindow *win in windows) {
+    for (UIWindow *win in ktp_allWindows()) {
         [self resetHiddenSelectedTabInController:win.rootViewController settings:s];
     }
 }
@@ -994,29 +1281,19 @@ static void ktp_applyTabVisibility(UITabBar *tabBar) {
 - (void)handleWindowNotification:(NSNotification *)note {
     dispatch_async(dispatch_get_main_queue(), ^{
         if ([note.object isKindOfClass:[UIWindow class]]) {
-            [self attachToWindow:(UIWindow *)note.object];
+            UIWindow *win = (UIWindow *)note.object;
+            [self attachToWindow:win];
+            ktp_discoverTabBarsInWindow(win);
         } else {
             [self attachToAllWindows];
+            ktp_discoverAllTabBars();
         }
     });
 }
 
 - (void)attachToAllWindows {
-    if (@available(iOS 13.0, *)) {
-        for (UIScene *scene in [UIApplication sharedApplication].connectedScenes) {
-            if (![scene isKindOfClass:[UIWindowScene class]]) continue;
-            UIWindowScene *ws = (UIWindowScene *)scene;
-            for (UIWindow *window in ws.windows) {
-                [self attachToWindow:window];
-            }
-        }
-    } else {
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wdeprecated-declarations"
-        for (UIWindow *window in [UIApplication sharedApplication].windows) {
-            [self attachToWindow:window];
-        }
-#pragma clang diagnostic pop
+    for (UIWindow *window in ktp_allWindows()) {
+        [self attachToWindow:window];
     }
 }
 
@@ -1045,6 +1322,16 @@ static void ktp_applyTabVisibility(UITabBar *tabBar) {
     twoFinger.delaysTouchesEnded = NO;
     twoFinger.delegate = self;
     [window addGestureRecognizer:twoFinger];
+
+    UILongPressGestureRecognizer *threeFinger =
+        [[UILongPressGestureRecognizer alloc] initWithTarget:self action:@selector(handleThreeFingerLongPress:)];
+    threeFinger.numberOfTouchesRequired = 3;
+    threeFinger.minimumPressDuration = 0.40;
+    threeFinger.cancelsTouchesInView = NO;
+    threeFinger.delaysTouchesBegan = NO;
+    threeFinger.delaysTouchesEnded = NO;
+    threeFinger.delegate = self;
+    [window addGestureRecognizer:threeFinger];
 }
 
 #pragma mark - UIGestureRecognizerDelegate
@@ -1070,9 +1357,8 @@ shouldRecognizeSimultaneouslyWithGestureRecognizer:(UIGestureRecognizer *)otherG
 - (BOOL)isInsideAnyTabBar:(UIView *)view {
     UIView *cur = view;
     while (cur) {
-        if ([cur isKindOfClass:[UITabBar class]]) {
-            return YES;
-        }
+        if ([cur isKindOfClass:[UITabBar class]]) return YES;
+        if (gKTPActiveBarViews && [gKTPActiveBarViews containsObject:cur]) return YES;
         NSString *clsName = NSStringFromClass([cur class]);
         if (clsName && [clsName rangeOfString:@"TabBar" options:NSCaseInsensitiveSearch].location != NSNotFound) {
             return YES;
@@ -1083,15 +1369,22 @@ shouldRecognizeSimultaneouslyWithGestureRecognizer:(UIGestureRecognizer *)otherG
 }
 
 - (BOOL)hasVisibleTabBarAtPoint:(CGPoint)pt inWindow:(UIWindow *)window {
-    if (!gKTPActiveTabBars) return NO;
-    for (UITabBar *tb in gKTPActiveTabBars.allObjects) {
-        if (!tb || tb.window != window || tb.hidden || tb.alpha < 0.05) continue;
-        CGRect rect = [tb convertRect:tb.bounds toView:window];
+    if (!gKTPActiveBarViews) return NO;
+    for (UIView *bv in gKTPActiveBarViews.allObjects) {
+        if (!bv || bv.window != window || bv.hidden || bv.alpha < 0.05) continue;
+        CGRect rect = [bv convertRect:bv.bounds toView:window];
         if (CGRectContainsPoint(CGRectInset(rect, -8.0, -8.0), pt)) {
             return YES;
         }
     }
     return NO;
+}
+
+- (void)handleThreeFingerLongPress:(UILongPressGestureRecognizer *)gr {
+    if (gr.state != UIGestureRecognizerStateBegan) return;
+    if (![gr.view isKindOfClass:[UIWindow class]]) return;
+    ktp_discoverTabBarsInWindow((UIWindow *)gr.view);
+    ktp_presentSettingsFromWindow((UIWindow *)gr.view);
 }
 
 - (void)handleOneFingerLongPress:(UILongPressGestureRecognizer *)gr {
@@ -1106,9 +1399,10 @@ shouldRecognizeSimultaneouslyWithGestureRecognizer:(UIGestureRecognizer *)otherG
     if (@available(iOS 11.0, *)) {
         bottomSafe = window.safeAreaInsets.bottom;
     }
-    CGFloat tabZoneTop = window.bounds.size.height - (bottomSafe + 64.0);
+    CGFloat tabZoneTop = window.bounds.size.height - (bottomSafe + 68.0);
     if (pt.y >= tabZoneTop && pt.x <= window.bounds.size.width * 0.24) {
         if ([self isInsideAnyTabBar:hitView] || [self hasVisibleTabBarAtPoint:pt inWindow:window]) {
+            ktp_discoverTabBarsInWindow(window);
             ktp_presentSettingsFromWindow(window);
             return;
         }
