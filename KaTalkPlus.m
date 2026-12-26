@@ -119,7 +119,7 @@ static NSArray<UIWindow *> *ktp_allWindows(void) {
             kKTPKeyVideoEnabled: @YES,
             kKTPKeyGlassTabBarEnabled: @YES,
             kKTPKeyGlassMargin: @(14.0),
-            kKTPKeyGlassHeight: @(62.0),
+            kKTPKeyGlassHeight: @(58.0),
             kKTPKeyShowTabChats: @YES,
             kKTPKeyShowTabOpenChats: @YES,
             kKTPKeyShowTabShopping: @YES,
@@ -187,10 +187,10 @@ static NSArray<UIWindow *> *ktp_allWindows(void) {
 
 - (CGFloat)glassHeight {
     double v = [[NSUserDefaults standardUserDefaults] doubleForKey:kKTPKeyGlassHeight];
-    return (CGFloat)MIN(68.0, MAX(56.0, v));
+    return (CGFloat)MIN(68.0, MAX(48.0, v));
 }
 - (void)setGlassHeight:(CGFloat)val {
-    CGFloat clamped = MIN(68.0, MAX(56.0, val));
+    CGFloat clamped = MIN(68.0, MAX(48.0, val));
     [[NSUserDefaults standardUserDefaults] setDouble:(double)clamped forKey:kKTPKeyGlassHeight];
     [self postChange];
 }
@@ -262,7 +262,7 @@ static NSArray<UIWindow *> *ktp_allWindows(void) {
     [ud setBool:YES forKey:kKTPKeyVideoEnabled];
     [ud setBool:YES forKey:kKTPKeyGlassTabBarEnabled];
     [ud setDouble:14.0 forKey:kKTPKeyGlassMargin];
-    [ud setDouble:62.0 forKey:kKTPKeyGlassHeight];
+    [ud setDouble:58.0 forKey:kKTPKeyGlassHeight];
     [ud setBool:YES forKey:kKTPKeyShowTabChats];
     [ud setBool:YES forKey:kKTPKeyShowTabOpenChats];
     [ud setBool:YES forKey:kKTPKeyShowTabShopping];
@@ -454,7 +454,7 @@ static NSArray<UIWindow *> *ktp_allWindows(void) {
         UILabel * __weak lbl = nil;
         UISlider * __weak sld = nil;
         UITableViewCell *cell = [self makeSliderCellWithTitle:@"캡슐 높이"
-                                                          min:56.0f
+                                                          min:48.0f
                                                           max:68.0f
                                                         value:(float)s.glassHeight
                                                           tag:202
@@ -1049,15 +1049,20 @@ static void ktp_applyGlassToHandle(KTPTabBarHandle *handle) {
 
     ktp_saveOrigStateIfNeeded(barView);
 
-    if (![KTPSettings shared].glassTabBarEnabled) {
-        UIView *nativeBar = objc_getAssociatedObject(barView, kKTPNativeBarKey);
+    UIView *nativeBar = objc_getAssociatedObject(barView, kKTPNativeBarKey);
+    if (nativeBar) {
         [nativeBar removeFromSuperview];
         objc_setAssociatedObject(barView, kKTPNativeBarKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
+
+    if (![KTPSettings shared].glassTabBarEnabled) {
         ktp_restoreOrigState(barView, handle.itemsContainer, handle.tabItems);
         return;
     }
 
-    if (ktp_applyNativeBar(handle)) return;
+    if (handle.itemsContainer) {
+        handle.itemsContainer.alpha = 1.0;
+    }
 
     UIView *shadowContainer = objc_getAssociatedObject(barView, kKTPBarShadowViewKey);
     UIVisualEffectView *glassView = objc_getAssociatedObject(barView, kKTPBarGlassViewKey);
@@ -1105,22 +1110,16 @@ static void ktp_applyGlassToHandle(KTPTabBarHandle *handle) {
     CGFloat margin = [KTPSettings shared].glassMargin;
     CGFloat desiredH = [KTPSettings shared].glassHeight;
 
-    CGRect pillFrame;
-    if (!CGRectIsNull(itemsUnion) && itemsUnion.size.width > 20.0) {
-        CGFloat x = MAX(6.0, MIN(CGRectGetMinX(itemsUnion) - 8.0, margin));
-        CGFloat right = MIN(barW - 6.0, MAX(CGRectGetMaxX(itemsUnion) + 8.0, barW - margin));
-        CGFloat w = MAX(0.0, right - x);
-        CGFloat maxAllowedH = MAX(48.0, barH - MAX(bottomInset * 0.25, 0.0));
-        CGFloat h = MIN(MAX(desiredH, itemsUnion.size.height + 4.0), maxAllowedH);
-        CGFloat y = CGRectGetMidY(itemsUnion) - h * 0.5;
-        y = MAX(0.0, MIN(y, barH - h));
-        pillFrame = CGRectMake(x, y, w, h);
-    } else {
-        CGFloat contentH = MAX(barH - bottomInset, 49.0);
-        CGFloat h = MIN(desiredH, contentH);
-        CGFloat y = MAX(0.0, (contentH - h) * 0.5);
-        pillFrame = CGRectMake(margin, y, MAX(0.0, barW - margin * 2.0), h);
-    }
+    CGFloat x = margin;
+    CGFloat w = MAX(0.0, barW - margin * 2.0);
+    CGFloat maxAllowedH = MAX(48.0, barH - 4.0);
+    CGFloat minItemH = !CGRectIsNull(itemsUnion) ? (itemsUnion.size.height + 6.0) : 54.0;
+    CGFloat h = MIN(MAX(desiredH, minItemH), maxAllowedH);
+    CGFloat centerY = !CGRectIsNull(itemsUnion)
+        ? CGRectGetMidY(itemsUnion)
+        : (MAX(barH - bottomInset, 49.0) * 0.5);
+    CGFloat y = MAX(0.0, MIN(centerY - h * 0.5, barH - h));
+    CGRect pillFrame = CGRectMake(x, y, w, h);
 
     CGFloat radius = pillFrame.size.height * 0.5;
     shadowContainer.frame = pillFrame;
@@ -1133,17 +1132,18 @@ static void ktp_applyGlassToHandle(KTPTabBarHandle *handle) {
     shadowContainer.layer.shadowPath =
         [UIBezierPath bezierPathWithRoundedRect:shadowContainer.bounds cornerRadius:radius].CGPath;
 
-    glassView.layer.borderColor = isDark
-        ? [UIColor colorWithWhite:1.0 alpha:0.22].CGColor
-        : [UIColor colorWithWhite:1.0 alpha:0.60].CGColor;
-
     BOOL hasNativeGlass = (NSClassFromString(@"UIGlassEffect") != nil);
-    if (!hasNativeGlass) {
+    if (hasNativeGlass) {
+        glassView.layer.borderWidth = 0.0;
+        glassView.backgroundColor = [UIColor clearColor];
+    } else {
+        glassView.layer.borderWidth = 0.75;
+        glassView.layer.borderColor = isDark
+            ? [UIColor colorWithWhite:1.0 alpha:0.22].CGColor
+            : [UIColor colorWithWhite:1.0 alpha:0.60].CGColor;
         glassView.backgroundColor = isDark
             ? [UIColor colorWithWhite:0.12 alpha:0.25]
             : [UIColor colorWithWhite:1.0 alpha:0.28];
-    } else {
-        glassView.backgroundColor = [UIColor clearColor];
     }
 
     [barView sendSubviewToBack:shadowContainer];
