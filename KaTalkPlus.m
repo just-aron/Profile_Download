@@ -909,34 +909,6 @@ static UIControl *ktp_controlIn(UIView *v) {
 
 @implementation KTPNativeTabBar
 
-// The app enlarges the bottom safe area to make room for its own tab bar. Inside
-// that area the system bar gets squashed (e.g. 82 - 69 = 13pt), so report zero
-// safe area insets and explicitly expand the floating platter view on layout.
-- (UIEdgeInsets)safeAreaInsets {
-    return UIEdgeInsetsZero;
-}
-
-- (CGSize)sizeThatFits:(CGSize)size {
-    CGFloat h = MAX(62.0, self.bounds.size.height);
-    return CGSizeMake(size.width, h);
-}
-
-- (void)layoutSubviews {
-    [super layoutSubviews];
-    CGFloat targetH = MAX(62.0, self.bounds.size.height);
-    for (UIView *sub in self.subviews) {
-        NSString *clsName = NSStringFromClass([sub class]);
-        if (clsName && [clsName containsString:@"PlatterView"]) {
-            CGRect f = sub.frame;
-            if (f.size.height < targetH - 4.0 || f.origin.y != 0.0) {
-                sub.frame = CGRectMake(f.origin.x, 0.0, f.size.width, targetH);
-                [sub setNeedsLayout];
-                [sub layoutIfNeeded];
-            }
-        }
-    }
-}
-
 - (void)ktp_sync {
     KTPTabBarHandle *h = self.handle;
     if (h.tabItems.count != 5) return;
@@ -1005,40 +977,83 @@ static void ktp_watchSelection(Class cls) {
     }
 }
 
+static UIView *ktp_nativeBarHostForBarView(UIView *barView) {
+    UIWindow *window = barView.window;
+    if (!window) return barView.superview;
+    CGFloat hwBottom = window.safeAreaInsets.bottom;
+    UIView *cur = barView.superview;
+    while (cur && cur != window) {
+        if (cur.safeAreaInsets.bottom <= hwBottom + 1.0) {
+            return cur;
+        }
+        cur = cur.superview;
+    }
+    return window;
+}
+
 // Returns NO when the system bar cannot be used; the caller then draws its own.
 static BOOL ktp_applyNativeBar(KTPTabBarHandle *handle) {
     UIView *barView = handle.barView;
     UIView *container = handle.itemsContainer;
-    if (!NSClassFromString(@"UIGlassEffect")) return NO;
+    UIWindow *window = barView.window;
+    if (!window || !NSClassFromString(@"UIGlassEffect")) return NO;
     if ([barView isKindOfClass:[UITabBar class]] || !container || container == barView) return NO;
     if (handle.tabItems.count != 5) return NO;
     for (UIView *item in handle.tabItems) {
         if (!ktp_controlIn(item)) return NO;
     }
 
+    UIView *hostView = ktp_nativeBarHostForBarView(barView);
+    if (!hostView) return NO;
+
     KTPNativeTabBar *bar = objc_getAssociatedObject(barView, kKTPNativeBarKey);
     if (!bar) {
-        bar = [[KTPNativeTabBar alloc] initWithFrame:barView.bounds];
+        bar = [[KTPNativeTabBar alloc] initWithFrame:CGRectZero];
         bar.delegate = bar;
         if (@available(iOS 13.0, *)) bar.tintColor = [UIColor labelColor];
-        [barView addSubview:bar];
+        UILongPressGestureRecognizer *lp =
+            [[UILongPressGestureRecognizer alloc] initWithTarget:bar action:@selector(ktp_handleHomeLongPress:)];
+        lp.minimumPressDuration = 0.60;
+        lp.cancelsTouchesInView = NO;
+        lp.delaysTouchesBegan = NO;
+        lp.delaysTouchesEnded = NO;
+        lp.delegate = [KTPHomeLongPressDelegate shared];
+        [bar addGestureRecognizer:lp];
         objc_setAssociatedObject(barView, kKTPNativeBarKey, bar, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         for (UIView *item in handle.tabItems) ktp_watchSelection([ktp_controlIn(item) class]);
     }
     bar.handle = handle;
-    bar.clipsToBounds = NO;
-    barView.clipsToBounds = NO;
-    CGFloat targetH = MIN(MAX([KTPSettings shared].glassHeight, 62.0), barView.bounds.size.height);
-    CGRect targetFrame = CGRectMake(0.0, 0.0, barView.bounds.size.width, targetH);
-    if (!CGRectEqualToRect(bar.frame, targetFrame)) {
-        bar.frame = targetFrame;
-        [bar setNeedsLayout];
+    if (bar.superview != hostView) {
+        [hostView addSubview:bar];
     }
 
-    ktp_clearBarBackground(barView, bar, container, handle.tabItems);
+    CGRect barRectInHost = [barView convertRect:barView.bounds toView:hostView];
+    BOOL shouldHide = (barView.hidden ||
+                       barView.alpha < 0.05 ||
+                       !barView.window ||
+                       CGRectIsEmpty(barRectInHost) ||
+                       CGRectGetMinY(barRectInHost) >= hostView.bounds.size.height - 10.0);
+    bar.hidden = shouldHide;
+
+    if (!shouldHide) {
+        CGFloat safeBottom = window.safeAreaInsets.bottom;
+        CGFloat naturalH = [bar sizeThatFits:CGSizeMake(barRectInHost.size.width, 0.0)].height;
+        CGFloat barTotalH = MAX(naturalH, 62.0 + safeBottom);
+        CGRect targetFrame = CGRectMake(barRectInHost.origin.x,
+                                        CGRectGetMaxY(barRectInHost) - barTotalH,
+                                        barRectInHost.size.width,
+                                        barTotalH);
+        if (!CGRectEqualToRect(bar.frame, targetFrame)) {
+            bar.frame = targetFrame;
+        }
+        if (hostView.subviews.lastObject != bar) {
+            [hostView bringSubviewToFront:bar];
+        }
+    }
+
+    ktp_clearBarBackground(barView, nil, container, handle.tabItems);
     ktp_saveViewOrigPropsIfNeeded(container);
     container.alpha = 0.0; // the app's icons stay alive underneath, just invisible
-    if (barView.subviews.lastObject != bar) [barView bringSubviewToFront:bar];
     [bar ktp_sync];
     return YES;
 }
@@ -1049,16 +1064,17 @@ static void ktp_applyGlassToHandle(KTPTabBarHandle *handle) {
 
     ktp_saveOrigStateIfNeeded(barView);
 
-    UIView *nativeBar = objc_getAssociatedObject(barView, kKTPNativeBarKey);
-    if (nativeBar) {
-        [nativeBar removeFromSuperview];
-        objc_setAssociatedObject(barView, kKTPNativeBarKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-    }
-
     if (![KTPSettings shared].glassTabBarEnabled) {
+        UIView *nativeBar = objc_getAssociatedObject(barView, kKTPNativeBarKey);
+        if (nativeBar) {
+            [nativeBar removeFromSuperview];
+            objc_setAssociatedObject(barView, kKTPNativeBarKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        }
         ktp_restoreOrigState(barView, handle.itemsContainer, handle.tabItems);
         return;
     }
+
+    if (ktp_applyNativeBar(handle)) return;
 
     if (handle.itemsContainer) {
         handle.itemsContainer.alpha = 1.0;
@@ -1170,20 +1186,56 @@ static void ktp_swizzleBarLayoutSubviewsIfCustom(Class cls) {
 
     SEL sel = @selector(layoutSubviews);
     Method origMethod = class_getInstanceMethod(cls, sel);
-    if (!origMethod) return;
-
-    IMP origIMP = method_getImplementation(origMethod);
-    const char *types = method_getTypeEncoding(origMethod);
-    id block = ^(UIView *selfView) {
-        ((void (*)(id, SEL))origIMP)(selfView, sel);
-        KTPTabBarHandle *h = objc_getAssociatedObject(selfView, kKTPBarHandleKey);
-        if (h) {
-            ktp_applyAllToHandle(h);
+    if (origMethod) {
+        IMP origIMP = method_getImplementation(origMethod);
+        const char *types = method_getTypeEncoding(origMethod);
+        id block = ^(UIView *selfView) {
+            ((void (*)(id, SEL))origIMP)(selfView, sel);
+            KTPTabBarHandle *h = objc_getAssociatedObject(selfView, kKTPBarHandleKey);
+            if (h) {
+                ktp_applyAllToHandle(h);
+            }
+        };
+        IMP newIMP = imp_implementationWithBlock(block);
+        if (!class_addMethod(cls, sel, newIMP, types)) {
+            method_setImplementation(origMethod, newIMP);
         }
-    };
-    IMP newIMP = imp_implementationWithBlock(block);
-    if (!class_addMethod(cls, sel, newIMP, types)) {
-        method_setImplementation(origMethod, newIMP);
+    }
+
+    SEL hideSel = @selector(setHidden:);
+    Method hideMethod = class_getInstanceMethod(cls, hideSel);
+    if (hideMethod) {
+        IMP origHideIMP = method_getImplementation(hideMethod);
+        const char *hideTypes = method_getTypeEncoding(hideMethod);
+        id hideBlock = ^(UIView *selfView, BOOL hidden) {
+            ((void (*)(id, SEL, BOOL))origHideIMP)(selfView, hideSel, hidden);
+            KTPTabBarHandle *h = objc_getAssociatedObject(selfView, kKTPBarHandleKey);
+            if (h) {
+                ktp_applyAllToHandle(h);
+            }
+        };
+        IMP newHideIMP = imp_implementationWithBlock(hideBlock);
+        if (!class_addMethod(cls, hideSel, newHideIMP, hideTypes)) {
+            method_setImplementation(hideMethod, newHideIMP);
+        }
+    }
+
+    SEL alphaSel = @selector(setAlpha:);
+    Method alphaMethod = class_getInstanceMethod(cls, alphaSel);
+    if (alphaMethod) {
+        IMP origAlphaIMP = method_getImplementation(alphaMethod);
+        const char *alphaTypes = method_getTypeEncoding(alphaMethod);
+        id alphaBlock = ^(UIView *selfView, CGFloat alpha) {
+            ((void (*)(id, SEL, CGFloat))origAlphaIMP)(selfView, alphaSel, alpha);
+            KTPTabBarHandle *h = objc_getAssociatedObject(selfView, kKTPBarHandleKey);
+            if (h) {
+                ktp_applyAllToHandle(h);
+            }
+        };
+        IMP newAlphaIMP = imp_implementationWithBlock(alphaBlock);
+        if (!class_addMethod(cls, alphaSel, newAlphaIMP, alphaTypes)) {
+            method_setImplementation(alphaMethod, newAlphaIMP);
+        }
     }
 }
 
