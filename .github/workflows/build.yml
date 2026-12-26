@@ -36,7 +36,7 @@ jobs:
             -framework Security \
             -framework Intents \
             -o KaTalkPlus.dylib \
-            KaTalkPlus.m MultiKaTalkFix.m AdBlock.c fishhook.c
+            KaTalkPlus.m MultiKaTalkFix.m AdBlock.c KeepDeleted.c fishhook.c
           file KaTalkPlus.dylib
           otool -L KaTalkPlus.dylib
 
