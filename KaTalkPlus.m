@@ -22,6 +22,9 @@ static NSString * const kKTPKeyShowTabShopping = @"ktp_tab_show_shopping";
 static NSString * const kKTPKeyShowTabMore = @"ktp_tab_show_more";
 static NSString * const kKTPKeyAdBlockEnabled = @"ktp_adblock_enabled"; // also read by AdBlock.c
 static NSString * const kKTPKeyKeepDeleted = @"ktp_keep_deleted";      // also read by KeepDeleted.c
+static NSString * const kKTPKeyBlockSubTabs = @"ktp_block_subtabs";
+static NSString * const kKTPKeyHideTyping = @"ktp_hide_typing";        // also read by HideTyping.c
+extern int ktp_typing_hooked, ktp_typing_blocked;                        // HideTyping.c
 static NSString * const kKTPKeyHideCommunity = @"ktp_hide_community";  // also read by AdBlock.c
 
 static const void *kKTPWindowInstalledKey = &kKTPWindowInstalledKey;
@@ -95,6 +98,8 @@ static NSArray<UIWindow *> *ktp_allWindows(void) {
 @property (nonatomic, assign) BOOL showTabMore;
 @property (nonatomic, assign) BOOL adBlockEnabled;
 @property (nonatomic, assign) BOOL keepDeleted;
+@property (nonatomic, assign) BOOL blockSubTabs;
+@property (nonatomic, assign) BOOL hideTyping;
 @property (nonatomic, assign) BOOL hideCommunity;
 + (instancetype)shared;
 - (BOOL)isTabVisibleAtIndex:(NSInteger)idx;
@@ -130,6 +135,8 @@ static NSArray<UIWindow *> *ktp_allWindows(void) {
             kKTPKeyAdBlockEnabled: @YES,
             kKTPKeyHideCommunity: @NO,
             kKTPKeyKeepDeleted: @YES,
+            kKTPKeyBlockSubTabs: @YES,
+            kKTPKeyHideTyping: @YES,
         }];
     }
     return self;
@@ -239,6 +246,22 @@ static NSArray<UIWindow *> *ktp_allWindows(void) {
     [self postChange];
 }
 
+- (BOOL)hideTyping {
+    return [[NSUserDefaults standardUserDefaults] boolForKey:kKTPKeyHideTyping];
+}
+- (void)setHideTyping:(BOOL)val {
+    [[NSUserDefaults standardUserDefaults] setBool:val forKey:kKTPKeyHideTyping];
+    [[NSUserDefaults standardUserDefaults] synchronize];
+}
+
+- (BOOL)blockSubTabs {
+    return [[NSUserDefaults standardUserDefaults] boolForKey:kKTPKeyBlockSubTabs];
+}
+- (void)setBlockSubTabs:(BOOL)val {
+    [[NSUserDefaults standardUserDefaults] setBool:val forKey:kKTPKeyBlockSubTabs];
+    [[NSUserDefaults standardUserDefaults] synchronize];
+}
+
 - (BOOL)keepDeleted {
     return [[NSUserDefaults standardUserDefaults] boolForKey:kKTPKeyKeepDeleted];
 }
@@ -282,6 +305,8 @@ static NSArray<UIWindow *> *ktp_allWindows(void) {
     [ud setBool:YES forKey:kKTPKeyAdBlockEnabled];
     [ud setBool:NO forKey:kKTPKeyHideCommunity];
     [ud setBool:YES forKey:kKTPKeyKeepDeleted];
+    [ud setBool:YES forKey:kKTPKeyBlockSubTabs];
+    [ud setBool:YES forKey:kKTPKeyHideTyping];
     [self postChange];
 }
 
@@ -323,8 +348,8 @@ static NSArray<UIWindow *> *ktp_allWindows(void) {
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
     if (section == 0) return 3;
     if (section == 1) return 1;
-    if (section == 2) return 5;
-    if (section == 3) return 3;
+    if (section == 2) return 6;
+    if (section == 3) return 4;
     return 1;
 }
 
@@ -341,10 +366,12 @@ static NSArray<UIWindow *> *ktp_allWindows(void) {
         return @"프로필 사진·배경 사진·영상을 전체화면으로 연 뒤 길게 누르면 원본 해상도로 사진첩에 저장할 수 있습니다.";
     }
     if (section == 2) {
-        return @"원하는 탭만 선택해 표시할 수 있으며, 변경 즉시 반영됩니다.";
+        return @"원하는 탭만 선택해 표시할 수 있으며, 변경 즉시 반영됩니다. '소식·숏폼 전환 끄기'를 켜면 선택된 친구·오픈채팅 탭을 다시 눌러도 화면이 바뀌지 않습니다.";
     }
     if (section == 3) {
-        return @"광고 배너와 오픈채팅 탭의 '지금 뜨는 커뮤니티'를 숨깁니다. '삭제된 메시지 보기'는 모두에게서 삭제된 메시지(내가 삭제한 것 포함)를 남겨 둡니다. 변경 후 앱을 완전히 종료했다가 다시 실행해야 적용됩니다.";
+        NSString *text = @"광고 배너와 오픈채팅 탭의 '지금 뜨는 커뮤니티'를 숨깁니다. '삭제된 메시지 보기'는 모두에게서 삭제된 메시지(내가 삭제한 것 포함)를 남겨 둡니다. 변경 후 앱을 완전히 종료했다가 다시 실행해야 적용됩니다.";
+        return [text stringByAppendingFormat:@"\n입력 중 숨기기: %@ (막은 입력 신호 %d회)",
+                ktp_typing_hooked ? @"적용됨" : @"적용 안 됨", ktp_typing_blocked];
     }
     if (section == 4) {
         return [NSString stringWithFormat:@"홈 탭 길게 누르기 또는 화면 아무 곳이나 세 손가락 길게 누르기로 이 설정을 열 수 있습니다.\n감지된 탭바: %@",
@@ -398,7 +425,8 @@ static NSArray<UIWindow *> *ktp_allWindows(void) {
             case 1: return [self makeSwitchCellWithTitle:@"채팅" on:s.showTabChats tag:301];
             case 2: return [self makeSwitchCellWithTitle:@"오픈채팅" on:s.showTabOpenChats tag:302];
             case 3: return [self makeSwitchCellWithTitle:@"쇼핑" on:s.showTabShopping tag:303];
-            default: return [self makeSwitchCellWithTitle:@"설정 (더보기)" on:s.showTabMore tag:304];
+            case 4: return [self makeSwitchCellWithTitle:@"설정 (더보기)" on:s.showTabMore tag:304];
+            default: return [self makeSwitchCellWithTitle:@"소식·숏폼 전환 끄기" on:s.blockSubTabs tag:305];
         }
     }
 
@@ -408,6 +436,9 @@ static NSArray<UIWindow *> *ktp_allWindows(void) {
         }
         if (indexPath.row == 2) {
             return [self makeSwitchCellWithTitle:@"삭제된 메시지 보기" on:s.keepDeleted tag:402];
+        }
+        if (indexPath.row == 3) {
+            return [self makeSwitchCellWithTitle:@"입력 중 표시 숨기기" on:s.hideTyping tag:403];
         }
         return [self makeSwitchCellWithTitle:@"광고 제거" on:s.adBlockEnabled tag:400];
     }
@@ -442,9 +473,11 @@ static NSArray<UIWindow *> *ktp_allWindows(void) {
         case 302: s.showTabOpenChats = sender.isOn; break;
         case 303: s.showTabShopping = sender.isOn; break;
         case 304: s.showTabMore = sender.isOn; break;
+        case 305: s.blockSubTabs = sender.isOn; break;
         case 400: s.adBlockEnabled = sender.isOn; break;
         case 401: s.hideCommunity = sender.isOn; break;
         case 402: s.keepDeleted = sender.isOn; break;
+        case 403: s.hideTyping = sender.isOn; break;
         default: break;
     }
 }
@@ -2395,6 +2428,25 @@ static void ktp_beginPopToRootTransition(UINavigationController *nav, BOOL anima
 
 #pragma mark - Entry Point
 
+// Tapping the already selected 친구 / 오픈채팅 tab switches it to 소식 / 숏폼.
+// Swallow that second tap. The original tab order is 0 = 친구, 2 = 오픈채팅.
+static void ktp_blockSubTabToggle(void) {
+    Class cls = NSClassFromString(@"KakaoTalk.MainTabBarView");
+    SEL sel = NSSelectorFromString(@"handleButtonTouchUpInside:");
+    Method m = cls ? class_getInstanceMethod(cls, sel) : NULL;
+    if (!m) return;
+    IMP orig = method_getImplementation(m);
+    IMP imp = imp_implementationWithBlock(^(id barView, UIControl *button) {
+        if ([KTPSettings shared].blockSubTabs && button.isSelected &&
+            [button.superview isKindOfClass:[UIStackView class]]) {
+            NSUInteger index = [((UIStackView *)button.superview).arrangedSubviews indexOfObject:button];
+            if (index == 0 || index == 2) return;
+        }
+        ((void (*)(id, SEL, UIControl *))orig)(barView, sel, button);
+    });
+    method_setImplementation(m, imp);
+}
+
 static void ktp_swizzle(Class cls, SEL origSel, SEL swizSel) {
     Method orig = class_getInstanceMethod(cls, origSel);
     Method swiz = class_getInstanceMethod(cls, swizSel);
@@ -2419,6 +2471,7 @@ static void ktp_init(void) {
         ktp_swizzle(navCls, @selector(popViewControllerAnimated:), @selector(ktp_popViewControllerAnimated:));
         ktp_swizzle(navCls, @selector(popToRootViewControllerAnimated:), @selector(ktp_popToRootViewControllerAnimated:));
         ktp_swizzle(navCls, @selector(popToViewController:animated:), @selector(ktp_popToViewController:animated:));
+        ktp_blockSubTabToggle();
         [[KTPMediaSaver shared] start];
     });
 }
