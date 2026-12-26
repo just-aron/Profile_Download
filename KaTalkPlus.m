@@ -21,6 +21,7 @@ static NSString * const kKTPKeyShowTabOpenChats = @"ktp_tab_show_openchats";
 static NSString * const kKTPKeyShowTabShopping = @"ktp_tab_show_shopping";
 static NSString * const kKTPKeyShowTabMore = @"ktp_tab_show_more";
 static NSString * const kKTPKeyAdBlockEnabled = @"ktp_adblock_enabled"; // also read by AdBlock.c
+static NSString * const kKTPKeyKeepDeleted = @"ktp_keep_deleted";      // also read by KeepDeleted.c
 static NSString * const kKTPKeyHideCommunity = @"ktp_hide_community";  // also read by AdBlock.c
 
 static const void *kKTPWindowInstalledKey = &kKTPWindowInstalledKey;
@@ -93,6 +94,7 @@ static NSArray<UIWindow *> *ktp_allWindows(void) {
 @property (nonatomic, assign) BOOL showTabShopping;
 @property (nonatomic, assign) BOOL showTabMore;
 @property (nonatomic, assign) BOOL adBlockEnabled;
+@property (nonatomic, assign) BOOL keepDeleted;
 @property (nonatomic, assign) BOOL hideCommunity;
 + (instancetype)shared;
 - (BOOL)isTabVisibleAtIndex:(NSInteger)idx;
@@ -127,6 +129,7 @@ static NSArray<UIWindow *> *ktp_allWindows(void) {
             kKTPKeyShowTabMore: @YES,
             kKTPKeyAdBlockEnabled: @YES,
             kKTPKeyHideCommunity: @NO,
+            kKTPKeyKeepDeleted: @YES,
         }];
     }
     return self;
@@ -236,6 +239,14 @@ static NSArray<UIWindow *> *ktp_allWindows(void) {
     [self postChange];
 }
 
+- (BOOL)keepDeleted {
+    return [[NSUserDefaults standardUserDefaults] boolForKey:kKTPKeyKeepDeleted];
+}
+- (void)setKeepDeleted:(BOOL)val {
+    [[NSUserDefaults standardUserDefaults] setBool:val forKey:kKTPKeyKeepDeleted];
+    [[NSUserDefaults standardUserDefaults] synchronize];
+}
+
 - (BOOL)hideCommunity {
     return [[NSUserDefaults standardUserDefaults] boolForKey:kKTPKeyHideCommunity];
 }
@@ -270,6 +281,7 @@ static NSArray<UIWindow *> *ktp_allWindows(void) {
     [ud setBool:YES forKey:kKTPKeyShowTabMore];
     [ud setBool:YES forKey:kKTPKeyAdBlockEnabled];
     [ud setBool:NO forKey:kKTPKeyHideCommunity];
+    [ud setBool:YES forKey:kKTPKeyKeepDeleted];
     [self postChange];
 }
 
@@ -312,7 +324,7 @@ static NSArray<UIWindow *> *ktp_allWindows(void) {
     if (section == 0) return 3;
     if (section == 1) return 1;
     if (section == 2) return 5;
-    if (section == 3) return 2;
+    if (section == 3) return 3;
     return 1;
 }
 
@@ -320,7 +332,7 @@ static NSArray<UIWindow *> *ktp_allWindows(void) {
     if (section == 0) return @"프로필 사진 · 영상 저장";
     if (section == 1) return @"리퀴드 글래스 탭바";
     if (section == 2) return @"탭바 항목 표시";
-    if (section == 3) return @"광고 · 추천";
+    if (section == 3) return @"광고 · 추천 · 메시지";
     return @"초기화";
 }
 
@@ -332,7 +344,7 @@ static NSArray<UIWindow *> *ktp_allWindows(void) {
         return @"원하는 탭만 선택해 표시할 수 있으며, 변경 즉시 반영됩니다.";
     }
     if (section == 3) {
-        return @"광고 배너와 오픈채팅 탭의 '지금 뜨는 커뮤니티'를 숨깁니다. 변경 후 앱을 완전히 종료했다가 다시 실행해야 적용됩니다.";
+        return @"광고 배너와 오픈채팅 탭의 '지금 뜨는 커뮤니티'를 숨깁니다. '삭제된 메시지 보기'는 모두에게서 삭제된 메시지(내가 삭제한 것 포함)를 남겨 둡니다. 변경 후 앱을 완전히 종료했다가 다시 실행해야 적용됩니다.";
     }
     if (section == 4) {
         return [NSString stringWithFormat:@"홈 탭 길게 누르기 또는 화면 아무 곳이나 세 손가락 길게 누르기로 이 설정을 열 수 있습니다.\n감지된 탭바: %@",
@@ -394,6 +406,9 @@ static NSArray<UIWindow *> *ktp_allWindows(void) {
         if (indexPath.row == 1) {
             return [self makeSwitchCellWithTitle:@"지금 뜨는 커뮤니티 숨기기" on:s.hideCommunity tag:401];
         }
+        if (indexPath.row == 2) {
+            return [self makeSwitchCellWithTitle:@"삭제된 메시지 보기" on:s.keepDeleted tag:402];
+        }
         return [self makeSwitchCellWithTitle:@"광고 제거" on:s.adBlockEnabled tag:400];
     }
 
@@ -429,6 +444,7 @@ static NSArray<UIWindow *> *ktp_allWindows(void) {
         case 304: s.showTabMore = sender.isOn; break;
         case 400: s.adBlockEnabled = sender.isOn; break;
         case 401: s.hideCommunity = sender.isOn; break;
+        case 402: s.keepDeleted = sender.isOn; break;
         default: break;
     }
 }

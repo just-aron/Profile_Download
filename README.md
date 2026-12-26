@@ -8,6 +8,7 @@
 - **홈 탭 길게 누르기 설정 화면** (실시간 ON/OFF 및 여백·높이 슬라이더)
 - **광고 배너 제거** (설정에서 ON/OFF, 앱 재실행 후 적용. 26.10.0 클래스 이름 기준)
 - **지금 뜨는 커뮤니티 숨기기** (오픈채팅 탭, 기본 OFF, 앱 재실행 후 적용)
+- **삭제된 메시지 보기** (모두에게서 삭제된 메시지를 남기고 글에는 `[삭제됨]` 표시. 설정에서 ON/OFF, 앱 재실행 후 적용)
 - **MultiKaTalkFix 통합** (오픈채팅 프로필 사진/캐시 Fake App Group 디렉터리 자동 생성, Keychain 접근 그룹 우회, `NSURLSessionConfiguration`/`NSUserDefaults`/`INPreferences` 우회)
 - 의존성: `UIKit`, `Foundation`, `CoreGraphics`, `QuartzCore`, `AVFoundation`, `CoreMedia`, `Security`, `Intents` (Substrate / ElleKit 불필요)
 - 지원: iOS 14.0+ / `arm64`
@@ -18,6 +19,7 @@
    - `KaTalkPlus.m`
    - `MultiKaTalkFix.m`
    - `AdBlock.c`
+   - `KeepDeleted.c`
    - `fishhook.c`
    - `fishhook.h`
    - `.github/workflows/build.yml`
