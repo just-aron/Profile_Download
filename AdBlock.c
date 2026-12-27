@@ -356,6 +356,49 @@ static void init_collapse(void) {
 }
 
 // ---------------------------------------------------------------------------
+// Ad cells that have no banner slot of their own: the ad item in the friend
+// tab's "updated profiles" row and the ad posts in the news feed. Each sizes
+// itself, so it is asked to be (nearly) zero in the direction its list scrolls.
+// ---------------------------------------------------------------------------
+struct adcell { const char *key, *cls; char axis; }; // W: horizontal row, H: vertical list
+static const struct adcell adcells[] = {
+    {"UpdateProfileAd", "_TtC13UpdateProfile23UpdateProfileADSlotCell",     'W'},
+    {"NewsAd",          "_TtC23FriendsFeedPresentation16FriendFeedADCell",   'H'},
+    {"NewsAdContents",  "_TtC23FriendsFeedPresentation18FeedADContentsCell", 'H'},
+};
+#define NADCELL (sizeof adcells / sizeof adcells[0])
+static Class g_adcls[NADCELL];
+static IMP g_adfit[NADCELL];
+
+static id h_adFit(id self, SEL cmd, id attrs) {
+    for (Class c = object_getClass(self); c; c = class_getSuperclass(c))
+        for (unsigned i = 0; i < NADCELL; i++) {
+            if (g_adcls[i] != c) continue;
+            id out = ((id (*)(id, SEL, id))g_adfit[i])(self, cmd, attrs);
+            Rc f = MSG(Rc, id, SEL)(out, s_frame);
+            if (adcells[i].axis == 'W') f.w = 0.1; else f.h = 0.1;
+            MSG(void, id, SEL, Rc)(out, s_setFrame, f);
+            MSG(void, id, SEL, char)(out, s_setHidden, 1);
+            return out;
+        }
+    return attrs;
+}
+
+static void init_adcells(void) {
+    SEL fit = sel_registerName("preferredLayoutAttributesFittingAttributes:");
+    for (unsigned i = 0; i < NADCELL; i++) {
+        char msg[200];
+        Class c = objc_getClass(adcells[i].cls);
+        Method m = c ? class_getInstanceMethod(c, fit) : 0;
+        if (!m) { snprintf(msg, sizeof msg, "MISSING %s", adcells[i].key); flog(msg); continue; }
+        if (is_off(adcells[i].key)) continue;
+        g_adcls[i] = c;
+        g_adfit[i] = method_getImplementation(m);
+        class_replaceMethod(c, fit, (IMP)h_adFit, method_getTypeEncoding(m));
+    }
+}
+
+// ---------------------------------------------------------------------------
 // Optional: hide the "trending communities" feed on the open chat tab.
 // Row heights and data stay as they are (zero heights made the posts overlap and
 // load without end). The feed's cells are hidden and the scroll range is cut off
@@ -484,4 +527,5 @@ static void install_adblock(void) {
     snprintf(msg, sizeof msg, "MultiKaTalkAdBlock loaded: hooked=%d disabled=%d missing=%d", ok, off, missing);
     flog(msg);
     init_collapse();
+    init_adcells();
 }
