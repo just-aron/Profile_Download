@@ -1533,6 +1533,9 @@ static void ktp_applyTabVisibilityToHandle(KTPTabBarHandle *handle) {
 @interface KTPNativeTabBar : UITabBar <UITabBarDelegate>
 @property (nonatomic, weak) KTPTabBarHandle *handle;
 @property (nonatomic, strong) NSTimer *badgeTimer;
+@property (nonatomic, strong) NSTimer *coverTimer;
+@property (nonatomic, assign) CFTimeInterval coveredSince; // 0: not covered
+@property (nonatomic, assign) BOOL coverHidden;
 - (void)ktp_sync;
 - (void)ktp_syncBadges;
 - (void)ktp_syncCover;
@@ -1631,6 +1634,8 @@ static BOOL ktp_isBarCovered(UIView *barView, UIView *nativeBar) {
 - (void)dealloc {
     [self.badgeTimer invalidate];
     self.badgeTimer = nil;
+    [self.coverTimer invalidate];
+    self.coverTimer = nil;
 }
 
 - (void)willMoveToWindow:(UIWindow *)newWindow {
@@ -1640,12 +1645,23 @@ static BOOL ktp_isBarCovered(UIView *barView, UIView *nativeBar) {
         self.badgeTimer = nil;
     } else if (!self.badgeTimer) {
         __weak typeof(self) weakSelf = self;
-        self.badgeTimer = [NSTimer scheduledTimerWithTimeInterval:0.2
+        self.badgeTimer = [NSTimer scheduledTimerWithTimeInterval:1.0
                                                           repeats:YES
                                                             block:^(NSTimer * _Nonnull timer) {
-            [weakSelf ktp_syncCover];
             [weakSelf ktp_syncBadges];
         }];
+    }
+    if (!newWindow) {
+        [self.coverTimer invalidate];
+        self.coverTimer = nil;
+    } else if (!self.coverTimer) {
+        __weak typeof(self) weakSelf = self;
+        self.coverTimer = [NSTimer timerWithTimeInterval:1.0 / 30.0
+                                                 repeats:YES
+                                                   block:^(NSTimer * _Nonnull timer) {
+            [weakSelf ktp_syncCover];
+        }];
+        [[NSRunLoop mainRunLoop] addTimer:self.coverTimer forMode:NSRunLoopCommonModes];
     }
 }
 
@@ -1653,7 +1669,15 @@ static BOOL ktp_isBarCovered(UIView *barView, UIView *nativeBar) {
 - (void)ktp_syncCover {
     UIView *barView = self.handle.barView;
     if (!self.window || self.hidden || !barView || gKTPPoppingToRoot) return;
-    CGFloat alpha = ktp_isBarCovered(barView, self) ? 0.0 : barView.alpha;
+    if (!ktp_isBarCovered(barView, self)) { // show again at once
+        self.coveredSince = 0;
+        self.coverHidden = NO;
+    } else if (self.coveredSince == 0) {
+        self.coveredSince = CACurrentMediaTime();
+    } else if (CACurrentMediaTime() - self.coveredSince > 0.25) {
+        self.coverHidden = YES; // not just a passing transition view
+    }
+    CGFloat alpha = self.coverHidden ? 0.0 : barView.alpha;
     if (self.alpha != alpha) self.alpha = alpha;
 }
 
@@ -1828,7 +1852,8 @@ static BOOL ktp_applyNativeBar(KTPTabBarHandle *handle) {
         : (barView.hidden || !barView.window || ktp_isTabNavPushedInWindow(window));
 
     if (!gKTPPoppingToRoot) {
-        bar.alpha = (shouldHide || ktp_isBarCovered(barView, bar)) ? 0.0 : barView.alpha;
+        BOOL stillCovered = bar.coverHidden && ktp_isBarCovered(barView, bar);
+        bar.alpha = (shouldHide || stillCovered) ? 0.0 : barView.alpha;
         bar.hidden = shouldHide;
     }
     if (!shouldHide && !gKTPPoppingToRoot && hostView.subviews.lastObject != bar) {
