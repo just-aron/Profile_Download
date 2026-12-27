@@ -35,6 +35,11 @@ jobs:
             -framework CoreMedia \
             -framework Security \
             -framework Intents \
+            -framework ImageIO \
+            -framework Photos \
+            -framework WebKit \
+            -framework SafariServices \
+            -framework CallKit \
             -o KaTalkPlus.dylib \
             KaTalkPlus.m MultiKaTalkFix.m AdBlock.c KeepDeleted.c HideTyping.c fishhook.c
           file KaTalkPlus.dylib
