@@ -39,7 +39,7 @@ static NSString * const kKTPKeyConfirmVoiceCall = @"ktp_confirm_voice_call";
 static NSString * const kKTPKeyCleanLinkTracking = @"ktp_clean_link_tracking";
 static NSString * const kKTPKeyDismissKeyboardOnScroll = @"ktp_dismiss_kb_scroll";
 static NSString * const kKTPKeyMuteVideosByDefault = @"ktp_mute_videos";
-static NSString * const kKTPKeyPlaybackRate = @"ktp_playback_rate";
+static NSString * const kKTPKeyVideoSpeedControl = @"ktp_video_speed_control";
 
 static const void *kKTPWindowInstalledKey = &kKTPWindowInstalledKey;
 static const void *kKTPBarShadowViewKey = &kKTPBarShadowViewKey;
@@ -122,7 +122,7 @@ static NSArray<UIWindow *> *ktp_allWindows(void) {
 @property (nonatomic, assign) BOOL cleanLinkTracking;
 @property (nonatomic, assign) BOOL dismissKeyboardOnScroll;
 @property (nonatomic, assign) BOOL muteVideosByDefault;
-@property (nonatomic, assign) float playbackRate;
+@property (nonatomic, assign) BOOL videoSpeedControlEnabled;
 + (instancetype)shared;
 - (BOOL)isTabVisibleAtIndex:(NSInteger)idx;
 - (void)resetDefaults;
@@ -168,7 +168,7 @@ static NSArray<UIWindow *> *ktp_allWindows(void) {
             kKTPKeyCleanLinkTracking: @NO,
             kKTPKeyDismissKeyboardOnScroll: @NO,
             kKTPKeyMuteVideosByDefault: @NO,
-            kKTPKeyPlaybackRate: @(1.0f),
+            kKTPKeyVideoSpeedControl: @NO,
         }];
     }
     return self;
@@ -366,17 +366,13 @@ static NSArray<UIWindow *> *ktp_allWindows(void) {
     [[NSUserDefaults standardUserDefaults] synchronize];
 }
 
-- (float)playbackRate {
-    float v = [[NSUserDefaults standardUserDefaults] floatForKey:kKTPKeyPlaybackRate];
-    if (v < 1.0f || !isfinite(v)) v = 1.0f;
-    if (v > 2.0f) v = 2.0f;
-    return roundf(v * 20.0f) / 20.0f;
+- (BOOL)videoSpeedControlEnabled {
+    return [[NSUserDefaults standardUserDefaults] boolForKey:kKTPKeyVideoSpeedControl];
 }
-- (void)setPlaybackRate:(float)val {
-    float clamped = MIN(2.0f, MAX(1.0f, val));
-    float snapped = roundf(clamped * 20.0f) / 20.0f;
-    [[NSUserDefaults standardUserDefaults] setFloat:snapped forKey:kKTPKeyPlaybackRate];
+- (void)setVideoSpeedControlEnabled:(BOOL)val {
+    [[NSUserDefaults standardUserDefaults] setBool:val forKey:kKTPKeyVideoSpeedControl];
     [[NSUserDefaults standardUserDefaults] synchronize];
+    [self postChange];
 }
 
 - (NSArray<NSString *> *)allBoolKeys {
@@ -401,6 +397,7 @@ static NSArray<UIWindow *> *ktp_allWindows(void) {
         kKTPKeyCleanLinkTracking,
         kKTPKeyDismissKeyboardOnScroll,
         kKTPKeyMuteVideosByDefault,
+        kKTPKeyVideoSpeedControl,
     ];
 }
 
@@ -410,7 +407,6 @@ static NSArray<UIWindow *> *ktp_allWindows(void) {
     for (NSString *key in [self allBoolKeys]) {
         dict[key] = @([ud boolForKey:key]);
     }
-    dict[kKTPKeyPlaybackRate] = @(self.playbackRate);
     NSData *data = [NSJSONSerialization dataWithJSONObject:dict options:NSJSONWritingPrettyPrinted error:nil];
     return data ? [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding] : nil;
 }
@@ -430,11 +426,6 @@ static NSArray<UIWindow *> *ktp_allWindows(void) {
             [ud setBool:[val boolValue] forKey:key];
             appliedAny = YES;
         }
-    }
-    id rateVal = dict[kKTPKeyPlaybackRate];
-    if ([rateVal isKindOfClass:[NSNumber class]]) {
-        self.playbackRate = [rateVal floatValue];
-        appliedAny = YES;
     }
     if (appliedAny) {
         [ud synchronize];
@@ -479,7 +470,7 @@ static NSArray<UIWindow *> *ktp_allWindows(void) {
     [ud setBool:NO forKey:kKTPKeyCleanLinkTracking];
     [ud setBool:NO forKey:kKTPKeyDismissKeyboardOnScroll];
     [ud setBool:NO forKey:kKTPKeyMuteVideosByDefault];
-    [ud setFloat:1.0f forKey:kKTPKeyPlaybackRate];
+    [ud setBool:NO forKey:kKTPKeyVideoSpeedControl];
     [self postChange];
 }
 
@@ -630,7 +621,6 @@ typedef NS_ENUM(NSInteger, KTPSettingsPage) {
 
 @interface KTPSettingsDetailViewController : UITableViewController
 @property (nonatomic, assign) KTPSettingsPage page;
-@property (nonatomic, weak) UILabel *rateValueLabel;
 - (instancetype)initWithPage:(KTPSettingsPage)page;
 @end
 
@@ -714,7 +704,7 @@ typedef NS_ENUM(NSInteger, KTPSettingsPage) {
                 return [text stringByAppendingFormat:@"\n입력 중 숨기기: %@ (막은 입력 신호 %d회)",
                         ktp_typing_hooked ? @"적용됨" : @"적용 안 됨", ktp_typing_blocked];
             }
-            return @"영상은 무음으로 시작하며(음성메시지 제외), 재생 속도는 1.00x~2.00x 범위에서 0.05 단위로 조절할 수 있습니다.";
+            return @"영상은 무음으로 시작하며(음성메시지 제외), 영상 재생 화면의 재생 바 위에 배속 조절 UI(1.00x~2.00x, 0.05 단위)를 표시합니다. 영상을 닫으면 1.00x로 초기화됩니다.";
         }
         case KTPSettingsPageHomeFeed:
             return @"광고 배너와 오픈채팅 탭의 커뮤니티 영역을 숨깁니다. '오픈채팅 목록 자동 펼치기'는 바로 적용되며, 나머지는 앱을 완전히 종료했다가 다시 실행해야 적용됩니다.";
@@ -723,9 +713,6 @@ typedef NS_ENUM(NSInteger, KTPSettingsPage) {
 }
 
 - (CGFloat)tableView:(UITableView *)tableView heightForRowAtIndexPath:(NSIndexPath *)indexPath {
-    if (self.page == KTPSettingsPageChat && indexPath.section == 1 && indexPath.row == 1) {
-        return 72.0;
-    }
     return 48.0;
 }
 
@@ -787,48 +774,7 @@ typedef NS_ENUM(NSInteger, KTPSettingsPage) {
         if (indexPath.row == 0) {
             return [self makeSwitchCellWithTitle:@"영상 기본 음소거 시작" on:s.muteVideosByDefault tag:410];
         }
-        UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
-        cell.selectionStyle = UITableViewCellSelectionStyleNone;
-
-        UILabel *titleLabel = [[UILabel alloc] init];
-        titleLabel.text = @"재생 속도";
-        titleLabel.font = [UIFont systemFontOfSize:15 weight:UIFontWeightRegular];
-        titleLabel.translatesAutoresizingMaskIntoConstraints = NO;
-
-        UILabel *valLabel = [[UILabel alloc] init];
-        valLabel.text = [NSString stringWithFormat:@"%.2fx", s.playbackRate];
-        valLabel.font = [UIFont monospacedDigitSystemFontOfSize:14 weight:UIFontWeightMedium];
-        if (@available(iOS 13.0, *)) {
-            valLabel.textColor = [UIColor secondaryLabelColor];
-        } else {
-            valLabel.textColor = [UIColor grayColor];
-        }
-        valLabel.translatesAutoresizingMaskIntoConstraints = NO;
-
-        UISlider *slider = [[UISlider alloc] init];
-        slider.minimumValue = 1.0f;
-        slider.maximumValue = 2.0f;
-        slider.value = s.playbackRate;
-        slider.continuous = YES;
-        [slider addTarget:self action:@selector(rateSliderChanged:) forControlEvents:UIControlEventValueChanged];
-        slider.translatesAutoresizingMaskIntoConstraints = NO;
-
-        [cell.contentView addSubview:titleLabel];
-        [cell.contentView addSubview:valLabel];
-        [cell.contentView addSubview:slider];
-
-        [NSLayoutConstraint activateConstraints:@[
-            [titleLabel.leadingAnchor constraintEqualToAnchor:cell.contentView.layoutMarginsGuide.leadingAnchor],
-            [titleLabel.topAnchor constraintEqualToAnchor:cell.contentView.topAnchor constant:10.0],
-            [valLabel.trailingAnchor constraintEqualToAnchor:cell.contentView.layoutMarginsGuide.trailingAnchor],
-            [valLabel.centerYAnchor constraintEqualToAnchor:titleLabel.centerYAnchor],
-            [slider.leadingAnchor constraintEqualToAnchor:cell.contentView.layoutMarginsGuide.leadingAnchor],
-            [slider.trailingAnchor constraintEqualToAnchor:cell.contentView.layoutMarginsGuide.trailingAnchor],
-            [slider.topAnchor constraintEqualToAnchor:titleLabel.bottomAnchor constant:6.0],
-            [slider.bottomAnchor constraintEqualToAnchor:cell.contentView.bottomAnchor constant:-8.0],
-        ]];
-        self.rateValueLabel = valLabel;
-        return cell;
+        return [self makeSwitchCellWithTitle:@"영상 재생 화면 배속 조절 표시" on:s.videoSpeedControlEnabled tag:411];
     }
 
     if (indexPath.row == 0) {
@@ -863,17 +809,9 @@ typedef NS_ENUM(NSInteger, KTPSettingsPage) {
         case 408: s.cleanLinkTracking = sender.isOn; break;
         case 409: s.dismissKeyboardOnScroll = sender.isOn; break;
         case 410: s.muteVideosByDefault = sender.isOn; break;
+        case 411: s.videoSpeedControlEnabled = sender.isOn; break;
         default: break;
     }
-}
-
-- (void)rateSliderChanged:(UISlider *)sender {
-    float snapped = roundf(sender.value * 20.0f) / 20.0f;
-    if (snapped < 1.0f) snapped = 1.0f;
-    if (snapped > 2.0f) snapped = 2.0f;
-    sender.value = snapped;
-    self.rateValueLabel.text = [NSString stringWithFormat:@"%.2fx", snapped];
-    [KTPSettings shared].playbackRate = snapped;
 }
 
 @end
@@ -3874,22 +3812,549 @@ static void ktp_applyVideoAutoMute(AVPlayer *player) {
 
 @end
 
+static BOOL gKTPSettingRateInternally = NO;
+static const NSInteger kKTPVideoSpeedOverlayTag = 90881;
+
+static BOOL ktp_isTimecodeText(NSString *s) {
+    if (!s) return NO;
+    NSString *trimmed = [s stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+    if (trimmed.length < 4 || trimmed.length > 8) return NO;
+    if ([trimmed rangeOfString:@":"].location == NSNotFound) return NO;
+    for (NSUInteger i = 0; i < trimmed.length; i++) {
+        unichar c = [trimmed characterAtIndex:i];
+        if (!((c >= '0' && c <= '9') || c == ':')) return NO;
+    }
+    return YES;
+}
+
+static void ktp_findLargeVideoPlayerLayerInLayer(CALayer *layer,
+                                                 UIWindow *win,
+                                                 AVPlayerLayer **bestLayer,
+                                                 CGFloat *bestArea) {
+    if (!layer || layer.hidden || layer.opacity < 0.05f) return;
+    if ([layer isKindOfClass:[AVPlayerLayer class]]) {
+        AVPlayerLayer *pl = (AVPlayerLayer *)layer;
+        if (pl.player && pl.player.currentItem) {
+            CGRect r = [pl convertRect:pl.bounds toLayer:win.layer];
+            if (r.size.width >= 200.0 && r.size.height >= 200.0) {
+                CGFloat area = r.size.width * r.size.height;
+                if (area > *bestArea) {
+                    *bestArea = area;
+                    *bestLayer = pl;
+                }
+            }
+        }
+    }
+    for (CALayer *sub in [layer.sublayers copy]) {
+        ktp_findLargeVideoPlayerLayerInLayer(sub, win, bestLayer, bestArea);
+    }
+}
+
+static void ktp_collectScrubberCandidates(UIView *view,
+                                          UIWindow *win,
+                                          CGFloat winH,
+                                          CGRect *sliderRect,
+                                          NSMutableArray<NSValue *> *timecodeRects) {
+    if (!view || view.hidden || view.alpha < 0.05f || view.tag == kKTPVideoSpeedOverlayTag) return;
+    if ([view isKindOfClass:[UISlider class]]) {
+        CGRect r = [view convertRect:view.bounds toView:win];
+        if (r.size.width >= 80.0 && r.size.height <= 60.0 &&
+            CGRectGetMinY(r) >= winH * 0.55 && CGRectGetMaxY(r) <= winH - 30.0) {
+            if (CGRectIsNull(*sliderRect) || r.size.width > sliderRect->size.width) {
+                *sliderRect = r;
+            }
+        }
+    } else if ([view isKindOfClass:[UILabel class]]) {
+        UILabel *lbl = (UILabel *)view;
+        if (ktp_isTimecodeText(lbl.text)) {
+            CGRect r = [lbl convertRect:lbl.bounds toView:win];
+            if (CGRectGetMinY(r) >= winH * 0.55 && CGRectGetMaxY(r) <= winH - 30.0) {
+                [timecodeRects addObject:[NSValue valueWithCGRect:r]];
+            }
+        }
+    }
+    for (UIView *sub in [view.subviews copy]) {
+        ktp_collectScrubberCandidates(sub, win, winH, sliderRect, timecodeRects);
+    }
+}
+
+static CGRect ktp_findVideoScrubberRectInWindow(UIWindow *win) {
+    if (!win) return CGRectNull;
+    CGFloat winH = win.bounds.size.height;
+    CGRect sliderRect = CGRectNull;
+    NSMutableArray<NSValue *> *timecodeRects = [NSMutableArray array];
+    ktp_collectScrubberCandidates(win, win, winH, &sliderRect, timecodeRects);
+    if (!CGRectIsNull(sliderRect)) {
+        return sliderRect;
+    }
+    if (timecodeRects.count >= 2) {
+        CGRect bestUnion = CGRectNull;
+        CGFloat bestSpan = 0.0;
+        for (NSUInteger i = 0; i < timecodeRects.count; i++) {
+            CGRect a = [timecodeRects[i] CGRectValue];
+            for (NSUInteger j = i + 1; j < timecodeRects.count; j++) {
+                CGRect b = [timecodeRects[j] CGRectValue];
+                if (fabs(CGRectGetMidY(a) - CGRectGetMidY(b)) <= 20.0) {
+                    CGRect u = CGRectUnion(a, b);
+                    if (u.size.width >= 80.0 && u.size.width > bestSpan) {
+                        bestSpan = u.size.width;
+                        bestUnion = u;
+                    }
+                }
+            }
+        }
+        return bestUnion;
+    }
+    return CGRectNull;
+}
+
+@interface KTPVideoSpeedController : NSObject
+@property (nonatomic, weak) AVPlayer *activePlayer;
+@property (nonatomic, weak) AVPlayerItem *activeItem;
+@property (nonatomic, assign) float sessionRate;
+@property (nonatomic, assign) BOOL expanded;
+@property (nonatomic, assign) NSInteger missCount;
+@property (nonatomic, strong) NSTimer *pollTimer;
+@property (nonatomic, strong) UIVisualEffectView *overlayView;
+@property (nonatomic, strong) UIButton *pillButton;
+@property (nonatomic, strong) UIView *panelView;
+@property (nonatomic, strong) UILabel *rateLabel;
+@property (nonatomic, strong) UISlider *slider;
+@property (nonatomic, strong) NSArray<UIButton *> *presetButtons;
++ (instancetype)shared;
+- (void)playerDidActivity:(AVPlayer *)player;
+- (float)targetRateForPlayer:(AVPlayer *)player;
+@end
+
+@implementation KTPVideoSpeedController
+
++ (instancetype)shared {
+    static KTPVideoSpeedController *instance = nil;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        instance = [[self alloc] init];
+    });
+    return instance;
+}
+
+- (instancetype)init {
+    self = [super init];
+    if (self) {
+        _sessionRate = 1.0f;
+        [[NSNotificationCenter defaultCenter] addObserver:self
+                                                 selector:@selector(settingsChanged)
+                                                     name:kKTPSettingsDidChangeNotification
+                                                   object:nil];
+    }
+    return self;
+}
+
+- (void)settingsChanged {
+    dispatch_async(dispatch_get_main_queue(), ^{
+        if (![KTPSettings shared].videoSpeedControlEnabled) {
+            [self hideAndReset];
+        } else {
+            [self refreshOverlay];
+        }
+    });
+}
+
+- (float)targetRateForPlayer:(AVPlayer *)player {
+    if (!player || ![KTPSettings shared].videoSpeedControlEnabled) return 1.0f;
+    if (player == self.activePlayer && player.currentItem == self.activeItem) {
+        return self.sessionRate;
+    }
+    return 1.0f;
+}
+
+- (void)playerDidActivity:(AVPlayer *)player {
+    if (!player) return;
+    if (![KTPSettings shared].videoSpeedControlEnabled) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            [self hideAndReset];
+        });
+        return;
+    }
+    dispatch_async(dispatch_get_main_queue(), ^{
+        self.missCount = 0;
+        if (!self.pollTimer) {
+            self.pollTimer = [NSTimer scheduledTimerWithTimeInterval:0.20
+                                                              target:self
+                                                            selector:@selector(refreshOverlay)
+                                                            userInfo:nil
+                                                             repeats:YES];
+        }
+        [self refreshOverlay];
+    });
+}
+
+- (void)stopPolling {
+    [self.pollTimer invalidate];
+    self.pollTimer = nil;
+}
+
+- (void)hideAndReset {
+    self.activePlayer = nil;
+    self.activeItem = nil;
+    self.sessionRate = 1.0f;
+    self.expanded = NO;
+    self.missCount = 0;
+    [self stopPolling];
+    if (self.overlayView) {
+        self.overlayView.hidden = YES;
+        self.overlayView.alpha = 0.0;
+    }
+}
+
+- (UIColor *)accentYellow {
+    return [UIColor colorWithRed:0xFE / 255.0 green:0xE5 / 255.0 blue:0.0 alpha:1.0];
+}
+
+- (void)ensureOverlayBuilt {
+    if (self.overlayView) return;
+
+    UIBlurEffectStyle style = UIBlurEffectStyleDark;
+    if (@available(iOS 13.0, *)) {
+        style = UIBlurEffectStyleSystemChromeMaterialDark;
+    }
+    UIVisualEffectView *container = [[UIVisualEffectView alloc] initWithEffect:[UIBlurEffect effectWithStyle:style]];
+    container.tag = kKTPVideoSpeedOverlayTag;
+    container.layer.cornerRadius = 16.0;
+    container.layer.masksToBounds = YES;
+    container.layer.borderWidth = 0.5;
+    container.layer.borderColor = [UIColor colorWithWhite:1.0 alpha:0.22].CGColor;
+    container.hidden = YES;
+    container.alpha = 0.0;
+
+    UIButton *pill = [UIButton buttonWithType:UIButtonTypeSystem];
+    pill.titleLabel.font = [UIFont monospacedDigitSystemFontOfSize:13 weight:UIFontWeightSemibold];
+    [pill setTitle:@"1.00x" forState:UIControlStateNormal];
+    [pill setTitleColor:[UIColor whiteColor] forState:UIControlStateNormal];
+    [pill addTarget:self action:@selector(pillTapped) forControlEvents:UIControlEventTouchUpInside];
+    [container.contentView addSubview:pill];
+
+    UIView *panel = [[UIView alloc] init];
+    panel.hidden = YES;
+    [container.contentView addSubview:panel];
+
+    UILabel *rateLbl = [[UILabel alloc] init];
+    rateLbl.text = @"1.00x";
+    rateLbl.font = [UIFont monospacedDigitSystemFontOfSize:13 weight:UIFontWeightBold];
+    rateLbl.textColor = [UIColor whiteColor];
+    rateLbl.translatesAutoresizingMaskIntoConstraints = NO;
+    [panel addSubview:rateLbl];
+
+    UIButton *minusBtn = [UIButton buttonWithType:UIButtonTypeSystem];
+    [minusBtn setTitle:@"−" forState:UIControlStateNormal];
+    minusBtn.titleLabel.font = [UIFont systemFontOfSize:18 weight:UIFontWeightMedium];
+    [minusBtn setTitleColor:[UIColor whiteColor] forState:UIControlStateNormal];
+    [minusBtn addTarget:self action:@selector(stepMinusTapped) forControlEvents:UIControlEventTouchUpInside];
+    minusBtn.translatesAutoresizingMaskIntoConstraints = NO;
+    [panel addSubview:minusBtn];
+
+    UISlider *slider = [[UISlider alloc] init];
+    slider.minimumValue = 1.0f;
+    slider.maximumValue = 2.0f;
+    slider.value = 1.0f;
+    slider.continuous = YES;
+    slider.minimumTrackTintColor = [self accentYellow];
+    slider.maximumTrackTintColor = [UIColor colorWithWhite:1.0 alpha:0.28];
+    [slider addTarget:self action:@selector(sliderChanged:) forControlEvents:UIControlEventValueChanged];
+    slider.translatesAutoresizingMaskIntoConstraints = NO;
+    [panel addSubview:slider];
+
+    UIButton *plusBtn = [UIButton buttonWithType:UIButtonTypeSystem];
+    [plusBtn setTitle:@"+" forState:UIControlStateNormal];
+    plusBtn.titleLabel.font = [UIFont systemFontOfSize:18 weight:UIFontWeightMedium];
+    [plusBtn setTitleColor:[UIColor whiteColor] forState:UIControlStateNormal];
+    [plusBtn addTarget:self action:@selector(stepPlusTapped) forControlEvents:UIControlEventTouchUpInside];
+    plusBtn.translatesAutoresizingMaskIntoConstraints = NO;
+    [panel addSubview:plusBtn];
+
+    UIButton *closeBtn = [UIButton buttonWithType:UIButtonTypeSystem];
+    [closeBtn setTitle:@"✕" forState:UIControlStateNormal];
+    closeBtn.titleLabel.font = [UIFont systemFontOfSize:13 weight:UIFontWeightBold];
+    [closeBtn setTitleColor:[UIColor colorWithWhite:1.0 alpha:0.8] forState:UIControlStateNormal];
+    [closeBtn addTarget:self action:@selector(closePanelTapped) forControlEvents:UIControlEventTouchUpInside];
+    closeBtn.translatesAutoresizingMaskIntoConstraints = NO;
+    [panel addSubview:closeBtn];
+
+    UIStackView *presetStack = [[UIStackView alloc] init];
+    presetStack.axis = UILayoutConstraintAxisHorizontal;
+    presetStack.distribution = UIStackViewDistributionFillEqually;
+    presetStack.spacing = 6.0;
+    presetStack.translatesAutoresizingMaskIntoConstraints = NO;
+    [panel addSubview:presetStack];
+
+    NSArray<NSNumber *> *presets = @[@(1.0f), @(1.25f), @(1.5f), @(1.75f), @(2.0f)];
+    NSMutableArray<UIButton *> *presetBtns = [NSMutableArray array];
+    for (NSUInteger i = 0; i < presets.count; i++) {
+        float val = [presets[i] floatValue];
+        UIButton *b = [UIButton buttonWithType:UIButtonTypeSystem];
+        b.tag = (NSInteger)lrintf(val * 100.0f);
+        b.layer.cornerRadius = 8.0;
+        b.titleLabel.font = [UIFont monospacedDigitSystemFontOfSize:12 weight:UIFontWeightSemibold];
+        NSString *title = (fabsf(val - roundf(val)) < 0.01f)
+            ? [NSString stringWithFormat:@"%.1fx", val]
+            : [NSString stringWithFormat:@"%.2fx", val];
+        title = [title stringByReplacingOccurrencesOfString:@".50x" withString:@".5x"];
+        [b setTitle:title forState:UIControlStateNormal];
+        [b addTarget:self action:@selector(presetTapped:) forControlEvents:UIControlEventTouchUpInside];
+        [presetStack addArrangedSubview:b];
+        [presetBtns addObject:b];
+    }
+
+    [NSLayoutConstraint activateConstraints:@[
+        [rateLbl.leadingAnchor constraintEqualToAnchor:panel.leadingAnchor constant:12.0],
+        [rateLbl.topAnchor constraintEqualToAnchor:panel.topAnchor constant:12.0],
+        [rateLbl.widthAnchor constraintEqualToConstant:44.0],
+
+        [minusBtn.leadingAnchor constraintEqualToAnchor:rateLbl.trailingAnchor constant:2.0],
+        [minusBtn.centerYAnchor constraintEqualToAnchor:rateLbl.centerYAnchor],
+        [minusBtn.widthAnchor constraintEqualToConstant:28.0],
+        [minusBtn.heightAnchor constraintEqualToConstant:28.0],
+
+        [slider.leadingAnchor constraintEqualToAnchor:minusBtn.trailingAnchor constant:4.0],
+        [slider.centerYAnchor constraintEqualToAnchor:rateLbl.centerYAnchor],
+
+        [plusBtn.leadingAnchor constraintEqualToAnchor:slider.trailingAnchor constant:4.0],
+        [plusBtn.centerYAnchor constraintEqualToAnchor:rateLbl.centerYAnchor],
+        [plusBtn.widthAnchor constraintEqualToConstant:28.0],
+        [plusBtn.heightAnchor constraintEqualToConstant:28.0],
+
+        [closeBtn.leadingAnchor constraintEqualToAnchor:plusBtn.trailingAnchor constant:4.0],
+        [closeBtn.trailingAnchor constraintEqualToAnchor:panel.trailingAnchor constant:-8.0],
+        [closeBtn.centerYAnchor constraintEqualToAnchor:rateLbl.centerYAnchor],
+        [closeBtn.widthAnchor constraintEqualToConstant:26.0],
+        [closeBtn.heightAnchor constraintEqualToConstant:28.0],
+
+        [presetStack.leadingAnchor constraintEqualToAnchor:panel.leadingAnchor constant:12.0],
+        [presetStack.trailingAnchor constraintEqualToAnchor:panel.trailingAnchor constant:-12.0],
+        [presetStack.bottomAnchor constraintEqualToAnchor:panel.bottomAnchor constant:-10.0],
+        [presetStack.heightAnchor constraintEqualToConstant:28.0],
+    ]];
+
+    self.overlayView = container;
+    self.pillButton = pill;
+    self.panelView = panel;
+    self.rateLabel = rateLbl;
+    self.slider = slider;
+    self.presetButtons = presetBtns;
+}
+
+- (void)syncUIToRate {
+    NSString *text = [NSString stringWithFormat:@"%.2fx", self.sessionRate];
+    BOOL boosted = (self.sessionRate > 1.001f);
+    UIColor *accent = [self accentYellow];
+    [self.pillButton setTitle:text forState:UIControlStateNormal];
+    [self.pillButton setTitleColor:(boosted ? accent : [UIColor whiteColor]) forState:UIControlStateNormal];
+    self.rateLabel.text = text;
+    self.rateLabel.textColor = boosted ? accent : [UIColor whiteColor];
+    self.slider.value = self.sessionRate;
+
+    NSInteger currentTag = (NSInteger)lrintf(self.sessionRate * 100.0f);
+    for (UIButton *b in self.presetButtons) {
+        BOOL selected = (b.tag == currentTag);
+        b.backgroundColor = selected ? accent : [UIColor colorWithWhite:1.0 alpha:0.14];
+        [b setTitleColor:(selected ? [UIColor blackColor] : [UIColor whiteColor]) forState:UIControlStateNormal];
+    }
+}
+
+- (void)applyRate:(float)rawRate {
+    float clamped = MIN(2.0f, MAX(1.0f, rawRate));
+    float snapped = roundf(clamped * 20.0f) / 20.0f;
+    self.sessionRate = snapped;
+    [self syncUIToRate];
+    AVPlayer *player = self.activePlayer;
+    if (player && player.rate > 0.0f) {
+        gKTPSettingRateInternally = YES;
+        player.rate = snapped;
+        gKTPSettingRateInternally = NO;
+    }
+}
+
+- (void)pillTapped {
+    self.expanded = YES;
+    [self refreshOverlay];
+}
+
+- (void)closePanelTapped {
+    self.expanded = NO;
+    [self refreshOverlay];
+}
+
+- (void)sliderChanged:(UISlider *)sender {
+    [self applyRate:sender.value];
+}
+
+- (void)stepMinusTapped {
+    [self applyRate:self.sessionRate - 0.05f];
+}
+
+- (void)stepPlusTapped {
+    [self applyRate:self.sessionRate + 0.05f];
+}
+
+- (void)presetTapped:(UIButton *)sender {
+    [self applyRate:(float)sender.tag / 100.0f];
+}
+
+- (NSArray<UIWindow *> *)candidateWindows {
+    NSMutableArray<UIWindow *> *wins = [NSMutableArray array];
+    if (@available(iOS 13.0, *)) {
+        for (UIScene *scene in [UIApplication sharedApplication].connectedScenes) {
+            if ([scene isKindOfClass:[UIWindowScene class]]) {
+                UIWindowScene *ws = (UIWindowScene *)scene;
+                for (UIWindow *w in ws.windows) {
+                    if (!w.hidden && w.alpha > 0.05 && w.windowLevel == UIWindowLevelNormal) {
+                        [wins addObject:w];
+                    }
+                }
+            }
+        }
+    } else {
+        for (UIWindow *w in [UIApplication sharedApplication].windows) {
+            if (!w.hidden && w.alpha > 0.05 && w.windowLevel == UIWindowLevelNormal) {
+                [wins addObject:w];
+            }
+        }
+    }
+    return [[wins reverseObjectEnumerator] allObjects];
+}
+
+- (void)refreshOverlay {
+    if (![KTPSettings shared].videoSpeedControlEnabled) {
+        [self hideAndReset];
+        return;
+    }
+
+    UIWindow *foundWin = nil;
+    AVPlayerLayer *bestLayer = nil;
+    CGFloat bestArea = 0.0;
+    for (UIWindow *w in [self candidateWindows]) {
+        AVPlayerLayer *layer = nil;
+        CGFloat area = 0.0;
+        ktp_findLargeVideoPlayerLayerInLayer(w.layer, w, &layer, &area);
+        if (layer && area > bestArea) {
+            bestArea = area;
+            bestLayer = layer;
+            foundWin = w;
+        }
+    }
+
+    if (!bestLayer || !foundWin) {
+        self.activePlayer = nil;
+        self.activeItem = nil;
+        self.sessionRate = 1.0f;
+        self.expanded = NO;
+        if (self.overlayView) {
+            self.overlayView.hidden = YES;
+            self.overlayView.alpha = 0.0;
+        }
+        self.missCount++;
+        if (self.missCount >= 4) {
+            [self stopPolling];
+        }
+        return;
+    }
+
+    self.missCount = 0;
+    AVPlayer *foundPlayer = bestLayer.player;
+    AVPlayerItem *foundItem = foundPlayer.currentItem;
+    if (foundPlayer != self.activePlayer || foundItem != self.activeItem) {
+        self.activePlayer = foundPlayer;
+        self.activeItem = foundItem;
+        self.sessionRate = 1.0f;
+        self.expanded = NO;
+    }
+
+    [self ensureOverlayBuilt];
+
+    CGRect scrubberRect = ktp_findVideoScrubberRectInWindow(foundWin);
+    if (CGRectIsNull(scrubberRect)) {
+        self.expanded = NO;
+        if (!self.overlayView.hidden) {
+            [UIView animateWithDuration:0.15 animations:^{
+                self.overlayView.alpha = 0.0;
+            } completion:^(BOOL finished) {
+                if (self.overlayView.alpha <= 0.01) {
+                    self.overlayView.hidden = YES;
+                }
+            }];
+        }
+        return;
+    }
+
+    if (self.overlayView.superview != foundWin) {
+        [foundWin addSubview:self.overlayView];
+    }
+    [foundWin bringSubviewToFront:self.overlayView];
+
+    CGFloat winW = foundWin.bounds.size.width;
+    CGFloat safeTop = 44.0;
+    if (@available(iOS 11.0, *)) {
+        safeTop = foundWin.safeAreaInsets.top;
+    }
+
+    CGRect targetFrame;
+    if (self.expanded) {
+        CGFloat panelW = MIN(winW - 32.0, 360.0);
+        CGFloat panelH = 88.0;
+        CGFloat x = (winW - panelW) / 2.0;
+        CGFloat y = MAX(safeTop + 60.0, scrubberRect.origin.y - 10.0 - panelH);
+        targetFrame = CGRectMake(x, y, panelW, panelH);
+        self.pillButton.hidden = YES;
+        self.panelView.hidden = NO;
+        self.panelView.frame = self.overlayView.bounds;
+    } else {
+        CGFloat pillW = 72.0;
+        CGFloat pillH = 32.0;
+        CGFloat x = winW - 16.0 - pillW;
+        CGFloat y = MAX(safeTop + 60.0, scrubberRect.origin.y - 10.0 - pillH);
+        targetFrame = CGRectMake(x, y, pillW, pillH);
+        self.pillButton.hidden = NO;
+        self.panelView.hidden = YES;
+    }
+
+    self.overlayView.frame = targetFrame;
+    self.pillButton.frame = self.overlayView.bounds;
+    self.panelView.frame = self.overlayView.bounds;
+    [self syncUIToRate];
+
+    if (self.overlayView.hidden || self.overlayView.alpha < 0.99) {
+        self.overlayView.hidden = NO;
+        [UIView animateWithDuration:0.15 animations:^{
+            self.overlayView.alpha = 1.0;
+        }];
+    }
+}
+
+@end
+
 @implementation AVPlayer (KaTalkPlusMedia)
 
 - (void)ktp_play {
     ktp_applyVideoAutoMute(self);
     [self ktp_play];
-    float targetRate = [KTPSettings shared].playbackRate;
-    if (targetRate > 1.001f) {
-        [self ktp_setRate:targetRate];
+    [[KTPVideoSpeedController shared] playerDidActivity:self];
+    if (!gKTPSettingRateInternally) {
+        float targetRate = [[KTPVideoSpeedController shared] targetRateForPlayer:self];
+        if (targetRate > 1.001f) {
+            gKTPSettingRateInternally = YES;
+            [self ktp_setRate:targetRate];
+            gKTPSettingRateInternally = NO;
+        }
     }
 }
 
 - (void)ktp_playImmediatelyAtRate:(float)rate {
     ktp_applyVideoAutoMute(self);
-    float targetRate = [KTPSettings shared].playbackRate;
-    if (targetRate > 1.001f && fabsf(rate - 1.0f) < 0.01f) {
-        rate = targetRate;
+    [[KTPVideoSpeedController shared] playerDidActivity:self];
+    if (!gKTPSettingRateInternally) {
+        float targetRate = [[KTPVideoSpeedController shared] targetRateForPlayer:self];
+        if (targetRate > 1.001f && fabsf(rate - 1.0f) < 0.01f) {
+            rate = targetRate;
+        }
     }
     [self ktp_playImmediatelyAtRate:rate];
 }
@@ -3897,12 +4362,26 @@ static void ktp_applyVideoAutoMute(AVPlayer *player) {
 - (void)ktp_setRate:(float)rate {
     if (rate > 0.0f) {
         ktp_applyVideoAutoMute(self);
+        [[KTPVideoSpeedController shared] playerDidActivity:self];
     }
-    float targetRate = [KTPSettings shared].playbackRate;
-    if (targetRate > 1.001f && fabsf(rate - 1.0f) < 0.01f) {
-        rate = targetRate;
+    if (!gKTPSettingRateInternally) {
+        float targetRate = [[KTPVideoSpeedController shared] targetRateForPlayer:self];
+        if (targetRate > 1.001f && fabsf(rate - 1.0f) < 0.01f) {
+            rate = targetRate;
+        }
     }
     [self ktp_setRate:rate];
+}
+
+@end
+
+@implementation AVPlayerLayer (KaTalkPlusMedia)
+
+- (void)ktp_setPlayer:(AVPlayer *)player {
+    [self ktp_setPlayer:player];
+    if (player) {
+        [[KTPVideoSpeedController shared] playerDidActivity:player];
+    }
 }
 
 @end
@@ -4065,6 +4544,7 @@ static void ktp_init(void) {
         ktp_swizzle(avCls, @selector(play), @selector(ktp_play));
         ktp_swizzle(avCls, @selector(playImmediatelyAtRate:), @selector(ktp_playImmediatelyAtRate:));
         ktp_swizzle(avCls, @selector(setRate:), @selector(ktp_setRate:));
+        ktp_swizzle([AVPlayerLayer class], @selector(setPlayer:), @selector(ktp_setPlayer:));
         ktp_blockSubTabToggle();
         ktp_installAutoExpandOpenChats();
         [[KTPMediaSaver shared] start];
