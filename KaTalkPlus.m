@@ -28,7 +28,9 @@ static NSString * const kKTPKeyShowTabShopping = @"ktp_tab_show_shopping";
 static NSString * const kKTPKeyShowTabMore = @"ktp_tab_show_more";
 static NSString * const kKTPKeyAdBlockEnabled = @"ktp_adblock_enabled"; // also read by AdBlock.c
 static NSString * const kKTPKeyKeepDeleted = @"ktp_keep_deleted";      // also read by KeepDeleted.c
-static NSString * const kKTPKeyBlockSubTabs = @"ktp_block_subtabs";
+static NSString * const kKTPKeyBlockNewsTab = @"ktp_block_news_tab";
+static NSString * const kKTPKeyBlockShortformTab = @"ktp_block_shortform_tab";
+static NSString * const kKTPKeyBlockMoreSubTabs = @"ktp_block_more_subtabs";
 static NSString * const kKTPKeyHideTyping = @"ktp_hide_typing";        // also read by HideTyping.c
 extern int ktp_typing_hooked, ktp_typing_blocked;                        // HideTyping.c
 static NSString * const kKTPKeyHideCommunity = @"ktp_hide_community";  // also read by AdBlock.c
@@ -112,7 +114,9 @@ static NSArray<UIWindow *> *ktp_allWindows(void) {
 @property (nonatomic, assign) BOOL showTabMore;
 @property (nonatomic, assign) BOOL adBlockEnabled;
 @property (nonatomic, assign) BOOL keepDeleted;
-@property (nonatomic, assign) BOOL blockSubTabs;
+@property (nonatomic, assign) BOOL blockNewsTab;
+@property (nonatomic, assign) BOOL blockShortformTab;
+@property (nonatomic, assign) BOOL blockMoreSubTabs;
 @property (nonatomic, assign) BOOL hideTyping;
 @property (nonatomic, assign) BOOL hideCommunity;
 @property (nonatomic, assign) BOOL stripMetadata;
@@ -159,7 +163,9 @@ static NSArray<UIWindow *> *ktp_allWindows(void) {
             kKTPKeyAdBlockEnabled: @NO,
             kKTPKeyHideCommunity: @NO,
             kKTPKeyKeepDeleted: @NO,
-            kKTPKeyBlockSubTabs: @NO,
+            kKTPKeyBlockNewsTab: @NO,
+            kKTPKeyBlockShortformTab: @NO,
+            kKTPKeyBlockMoreSubTabs: @NO,
             kKTPKeyHideTyping: @NO,
             kKTPKeyStripMetadata: @NO,
             kKTPKeyExpandOpenChats: @NO,
@@ -286,11 +292,27 @@ static NSArray<UIWindow *> *ktp_allWindows(void) {
     [[NSUserDefaults standardUserDefaults] synchronize];
 }
 
-- (BOOL)blockSubTabs {
-    return [[NSUserDefaults standardUserDefaults] boolForKey:kKTPKeyBlockSubTabs];
+- (BOOL)blockNewsTab {
+    return [[NSUserDefaults standardUserDefaults] boolForKey:kKTPKeyBlockNewsTab];
 }
-- (void)setBlockSubTabs:(BOOL)val {
-    [[NSUserDefaults standardUserDefaults] setBool:val forKey:kKTPKeyBlockSubTabs];
+- (void)setBlockNewsTab:(BOOL)val {
+    [[NSUserDefaults standardUserDefaults] setBool:val forKey:kKTPKeyBlockNewsTab];
+    [[NSUserDefaults standardUserDefaults] synchronize];
+}
+
+- (BOOL)blockShortformTab {
+    return [[NSUserDefaults standardUserDefaults] boolForKey:kKTPKeyBlockShortformTab];
+}
+- (void)setBlockShortformTab:(BOOL)val {
+    [[NSUserDefaults standardUserDefaults] setBool:val forKey:kKTPKeyBlockShortformTab];
+    [[NSUserDefaults standardUserDefaults] synchronize];
+}
+
+- (BOOL)blockMoreSubTabs {
+    return [[NSUserDefaults standardUserDefaults] boolForKey:kKTPKeyBlockMoreSubTabs];
+}
+- (void)setBlockMoreSubTabs:(BOOL)val {
+    [[NSUserDefaults standardUserDefaults] setBool:val forKey:kKTPKeyBlockMoreSubTabs];
     [[NSUserDefaults standardUserDefaults] synchronize];
 }
 
@@ -388,7 +410,9 @@ static NSArray<UIWindow *> *ktp_allWindows(void) {
         kKTPKeyAdBlockEnabled,
         kKTPKeyHideCommunity,
         kKTPKeyKeepDeleted,
-        kKTPKeyBlockSubTabs,
+        kKTPKeyBlockNewsTab,
+        kKTPKeyBlockShortformTab,
+        kKTPKeyBlockMoreSubTabs,
         kKTPKeyHideTyping,
         kKTPKeyStripMetadata,
         kKTPKeyExpandOpenChats,
@@ -461,7 +485,9 @@ static NSArray<UIWindow *> *ktp_allWindows(void) {
     [ud setBool:NO forKey:kKTPKeyAdBlockEnabled];
     [ud setBool:NO forKey:kKTPKeyHideCommunity];
     [ud setBool:NO forKey:kKTPKeyKeepDeleted];
-    [ud setBool:NO forKey:kKTPKeyBlockSubTabs];
+    [ud setBool:NO forKey:kKTPKeyBlockNewsTab];
+    [ud setBool:NO forKey:kKTPKeyBlockShortformTab];
+    [ud setBool:NO forKey:kKTPKeyBlockMoreSubTabs];
     [ud setBool:NO forKey:kKTPKeyHideTyping];
     [ud setBool:NO forKey:kKTPKeyStripMetadata];
     [ud setBool:NO forKey:kKTPKeyExpandOpenChats];
@@ -658,7 +684,7 @@ typedef NS_ENUM(NSInteger, KTPSettingsPage) {
 }
 
 - (NSInteger)numberOfSectionsInTableView:(UITableView *)tableView {
-    return (self.page == KTPSettingsPageTabBar || self.page == KTPSettingsPageChat) ? 2 : 1;
+    return (self.page == KTPSettingsPageTabBar || self.page == KTPSettingsPageChat) ? 3 : 1;
 }
 
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
@@ -666,9 +692,13 @@ typedef NS_ENUM(NSInteger, KTPSettingsPage) {
         case KTPSettingsPageDownload:
             return 3;
         case KTPSettingsPageTabBar:
-            return (section == 0) ? 1 : 6;
+            if (section == 0) return 1;
+            if (section == 1) return 5;
+            return 3;
         case KTPSettingsPageChat:
-            return (section == 0) ? 7 : 2;
+            if (section == 0) return 4;
+            if (section == 1) return 3;
+            return 2;
         case KTPSettingsPageHomeFeed:
             return 3;
     }
@@ -680,9 +710,13 @@ typedef NS_ENUM(NSInteger, KTPSettingsPage) {
         case KTPSettingsPageDownload:
             return @"프로필 사진 · 영상 저장";
         case KTPSettingsPageTabBar:
-            return (section == 0) ? @"리퀴드 글래스 탭바" : @"탭바 항목 표시";
+            if (section == 0) return @"리퀴드 글래스 탭바";
+            if (section == 1) return @"탭바 항목 표시";
+            return @"탭 동작";
         case KTPSettingsPageChat:
-            return (section == 0) ? @"메시지 · 개인정보" : @"미디어 재생";
+            if (section == 0) return @"메시지";
+            if (section == 1) return @"개인정보";
+            return @"미디어 재생";
         case KTPSettingsPageHomeFeed:
             return @"광고 · 추천";
     }
@@ -695,7 +729,10 @@ typedef NS_ENUM(NSInteger, KTPSettingsPage) {
             return @"프로필 사진·배경 사진·영상을 전체화면으로 연 뒤 길게 누르면 원본 해상도로 사진첩에 저장할 수 있습니다.";
         case KTPSettingsPageTabBar:
             if (section == 1) {
-                return @"원하는 탭만 선택해 표시할 수 있으며, 변경 즉시 반영됩니다. '소식·숏폼 전환 끄기'를 켜면 선택된 친구·오픈채팅 탭을 다시 눌러도 소식·숏폼으로 넘어가지 않습니다. 목록이 내려가 있으면 맨 위로 올라갑니다.";
+                return @"원하는 탭만 선택해 표시할 수 있으며, 변경 즉시 반영됩니다.";
+            }
+            if (section == 2) {
+                return @"선택된 탭을 다시 눌러도 소식·숏폼·더보기 서브탭(게임·이벤트 등)으로 넘어가지 않습니다. 목록이 내려가 있으면 맨 위로 올라갑니다.";
             }
             return nil;
         case KTPSettingsPageChat: {
@@ -703,6 +740,9 @@ typedef NS_ENUM(NSInteger, KTPSettingsPage) {
                 NSString *text = @"'삭제된 메시지 보기', '입력 중 표시 숨기기'는 앱을 완전히 종료했다가 다시 실행해야 적용되며, 나머지 옵션은 바로 적용됩니다.";
                 return [text stringByAppendingFormat:@"\n입력 중 숨기기: %@ (막은 입력 신호 %d회)",
                         ktp_typing_hooked ? @"적용됨" : @"적용 안 됨", ktp_typing_blocked];
+            }
+            if (section == 1) {
+                return @"사진·영상 전송 전 GPS·카메라 정보를 제거하고, 외부 링크의 추적 파라미터를 정리해 Safari로 엽니다.";
             }
             return @"영상은 무음으로 시작하며(음성메시지 제외), 영상 재생 화면의 재생 바 위에 배속 조절 UI(1.00x~2.00x, 0.05 단위)를 표시합니다. 영상을 닫으면 1.00x로 초기화됩니다.";
         }
@@ -745,18 +785,26 @@ typedef NS_ENUM(NSInteger, KTPSettingsPage) {
         if (indexPath.section == 0) {
             return [self makeSwitchCellWithTitle:@"리퀴드 글래스 적용" on:s.glassTabBarEnabled tag:200];
         }
-        switch (indexPath.row) {
-            case 0: {
-                UITableViewCell *cell = [self makeSwitchCellWithTitle:@"홈 (친구) · 필수" on:YES tag:300];
-                ((UISwitch *)cell.accessoryView).enabled = NO;
-                return cell;
+        if (indexPath.section == 1) {
+            switch (indexPath.row) {
+                case 0: {
+                    UITableViewCell *cell = [self makeSwitchCellWithTitle:@"홈 (친구) · 필수" on:YES tag:300];
+                    ((UISwitch *)cell.accessoryView).enabled = NO;
+                    return cell;
+                }
+                case 1: return [self makeSwitchCellWithTitle:@"채팅" on:s.showTabChats tag:301];
+                case 2: return [self makeSwitchCellWithTitle:@"오픈채팅" on:s.showTabOpenChats tag:302];
+                case 3: return [self makeSwitchCellWithTitle:@"쇼핑" on:s.showTabShopping tag:303];
+                default: return [self makeSwitchCellWithTitle:@"설정 (더보기)" on:s.showTabMore tag:304];
             }
-            case 1: return [self makeSwitchCellWithTitle:@"채팅" on:s.showTabChats tag:301];
-            case 2: return [self makeSwitchCellWithTitle:@"오픈채팅" on:s.showTabOpenChats tag:302];
-            case 3: return [self makeSwitchCellWithTitle:@"쇼핑" on:s.showTabShopping tag:303];
-            case 4: return [self makeSwitchCellWithTitle:@"설정 (더보기)" on:s.showTabMore tag:304];
-            default: return [self makeSwitchCellWithTitle:@"소식·숏폼 전환 끄기" on:s.blockSubTabs tag:305];
         }
+        if (indexPath.row == 0) {
+            return [self makeSwitchCellWithTitle:@"소식 전환 끄기" on:s.blockNewsTab tag:305];
+        }
+        if (indexPath.row == 1) {
+            return [self makeSwitchCellWithTitle:@"숏폼 전환 끄기" on:s.blockShortformTab tag:306];
+        }
+        return [self makeSwitchCellWithTitle:@"더보기 서브탭 전환 끄기" on:s.blockMoreSubTabs tag:307];
     }
 
     if (self.page == KTPSettingsPageChat) {
@@ -764,11 +812,15 @@ typedef NS_ENUM(NSInteger, KTPSettingsPage) {
             switch (indexPath.row) {
                 case 0: return [self makeSwitchCellWithTitle:@"삭제된 메시지 보기" on:s.keepDeleted tag:402];
                 case 1: return [self makeSwitchCellWithTitle:@"입력 중 표시 숨기기" on:s.hideTyping tag:403];
-                case 2: return [self makeSwitchCellWithTitle:@"전송 시 사진·영상 위치/메타데이터 제거" on:s.stripMetadata tag:404];
-                case 3: return [self makeSwitchCellWithTitle:@"외부 링크 Safari로 바로 열기" on:s.openLinksInSafari tag:406];
-                case 4: return [self makeSwitchCellWithTitle:@"링크 추적 파라미터 제거" on:s.cleanLinkTracking tag:408];
-                case 5: return [self makeSwitchCellWithTitle:@"보이스톡·페이스톡 발신 확인" on:s.confirmVoiceCall tag:407];
-                default: return [self makeSwitchCellWithTitle:@"스크롤 시 키보드 자동 내리기" on:s.dismissKeyboardOnScroll tag:409];
+                case 2: return [self makeSwitchCellWithTitle:@"스크롤 시 키보드 자동 내리기" on:s.dismissKeyboardOnScroll tag:409];
+                default: return [self makeSwitchCellWithTitle:@"보이스톡·페이스톡 발신 확인" on:s.confirmVoiceCall tag:407];
+            }
+        }
+        if (indexPath.section == 1) {
+            switch (indexPath.row) {
+                case 0: return [self makeSwitchCellWithTitle:@"전송 시 사진·영상 위치/메타데이터 제거" on:s.stripMetadata tag:404];
+                case 1: return [self makeSwitchCellWithTitle:@"외부 링크 Safari로 바로 열기" on:s.openLinksInSafari tag:406];
+                default: return [self makeSwitchCellWithTitle:@"링크 추적 파라미터 제거" on:s.cleanLinkTracking tag:408];
             }
         }
         if (indexPath.row == 0) {
@@ -797,7 +849,9 @@ typedef NS_ENUM(NSInteger, KTPSettingsPage) {
         case 302: s.showTabOpenChats = sender.isOn; break;
         case 303: s.showTabShopping = sender.isOn; break;
         case 304: s.showTabMore = sender.isOn; break;
-        case 305: s.blockSubTabs = sender.isOn; break;
+        case 305: s.blockNewsTab = sender.isOn; break;
+        case 306: s.blockShortformTab = sender.isOn; break;
+        case 307: s.blockMoreSubTabs = sender.isOn; break;
         case 400: s.adBlockEnabled = sender.isOn; break;
         case 401: s.hideCommunity = sender.isOn; break;
         case 402: s.keepDeleted = sender.isOn; break;
@@ -1618,7 +1672,10 @@ static BOOL ktp_scrollVisibleListToTop(UIView *view, UIWindow *window);
     KTPTabBarHandle *h = self.handle;
     if (h.tabItems.count != 5) return;
     UIControl *button = ktp_controlIn(h.tabItems[item.tag]);
-    if ([KTPSettings shared].blockSubTabs && button.isSelected && (item.tag == 0 || item.tag == 2)) {
+    if (button.isSelected &&
+        ((item.tag == 0 && [KTPSettings shared].blockNewsTab) ||
+         (item.tag == 2 && [KTPSettings shared].blockShortformTab) ||
+         (item.tag == 4 && [KTPSettings shared].blockMoreSubTabs))) {
         ktp_scrollVisibleListToTop(self.window, self.window);
         return;
     }
@@ -3296,10 +3353,11 @@ static void ktp_blockSubTabToggle(void) {
     if (!m) return;
     IMP orig = method_getImplementation(m);
     IMP imp = imp_implementationWithBlock(^(id barView, UIControl *button) {
-        if ([KTPSettings shared].blockSubTabs && button.isSelected &&
-            [button.superview isKindOfClass:[UIStackView class]]) {
+        if (button.isSelected && [button.superview isKindOfClass:[UIStackView class]]) {
             NSUInteger index = [((UIStackView *)button.superview).arrangedSubviews indexOfObject:button];
-            if (index == 0 || index == 2) {
+            if ((index == 0 && [KTPSettings shared].blockNewsTab) ||
+                (index == 2 && [KTPSettings shared].blockShortformTab) ||
+                (index == 4 && [KTPSettings shared].blockMoreSubTabs)) {
                 ktp_scrollVisibleListToTop(button.window, button.window);
                 return;
             }
