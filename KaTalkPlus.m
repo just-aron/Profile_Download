@@ -6,6 +6,9 @@
 #import <CoreMedia/CoreMedia.h>
 #import <ImageIO/ImageIO.h>
 #import <Photos/Photos.h>
+#import <WebKit/WebKit.h>
+#import <SafariServices/SafariServices.h>
+#import <CallKit/CallKit.h>
 #import <objc/runtime.h>
 #import <objc/message.h>
 
@@ -30,6 +33,8 @@ extern int ktp_typing_hooked, ktp_typing_blocked;                        // Hide
 static NSString * const kKTPKeyHideCommunity = @"ktp_hide_community";  // also read by AdBlock.c
 static NSString * const kKTPKeyStripMetadata = @"ktp_strip_metadata";
 static NSString * const kKTPKeyExpandOpenChats = @"ktp_expand_openchats";
+static NSString * const kKTPKeyOpenLinksInSafari = @"ktp_open_links_safari";
+static NSString * const kKTPKeyConfirmVoiceCall = @"ktp_confirm_voice_call";
 
 static const void *kKTPWindowInstalledKey = &kKTPWindowInstalledKey;
 static const void *kKTPBarShadowViewKey = &kKTPBarShadowViewKey;
@@ -107,6 +112,8 @@ static NSArray<UIWindow *> *ktp_allWindows(void) {
 @property (nonatomic, assign) BOOL hideCommunity;
 @property (nonatomic, assign) BOOL stripMetadata;
 @property (nonatomic, assign) BOOL expandOpenChats;
+@property (nonatomic, assign) BOOL openLinksInSafari;
+@property (nonatomic, assign) BOOL confirmVoiceCall;
 + (instancetype)shared;
 - (BOOL)isTabVisibleAtIndex:(NSInteger)idx;
 - (void)resetDefaults;
@@ -145,6 +152,8 @@ static NSArray<UIWindow *> *ktp_allWindows(void) {
             kKTPKeyHideTyping: @YES,
             kKTPKeyStripMetadata: @YES,
             kKTPKeyExpandOpenChats: @YES,
+            kKTPKeyOpenLinksInSafari: @YES,
+            kKTPKeyConfirmVoiceCall: @YES,
         }];
     }
     return self;
@@ -302,6 +311,22 @@ static NSArray<UIWindow *> *ktp_allWindows(void) {
     [[NSUserDefaults standardUserDefaults] synchronize];
 }
 
+- (BOOL)openLinksInSafari {
+    return [[NSUserDefaults standardUserDefaults] boolForKey:kKTPKeyOpenLinksInSafari];
+}
+- (void)setOpenLinksInSafari:(BOOL)val {
+    [[NSUserDefaults standardUserDefaults] setBool:val forKey:kKTPKeyOpenLinksInSafari];
+    [[NSUserDefaults standardUserDefaults] synchronize];
+}
+
+- (BOOL)confirmVoiceCall {
+    return [[NSUserDefaults standardUserDefaults] boolForKey:kKTPKeyConfirmVoiceCall];
+}
+- (void)setConfirmVoiceCall:(BOOL)val {
+    [[NSUserDefaults standardUserDefaults] setBool:val forKey:kKTPKeyConfirmVoiceCall];
+    [[NSUserDefaults standardUserDefaults] synchronize];
+}
+
 - (BOOL)isTabVisibleAtIndex:(NSInteger)idx {
     switch (idx) {
         case 0: return YES;
@@ -333,6 +358,8 @@ static NSArray<UIWindow *> *ktp_allWindows(void) {
     [ud setBool:YES forKey:kKTPKeyHideTyping];
     [ud setBool:YES forKey:kKTPKeyStripMetadata];
     [ud setBool:YES forKey:kKTPKeyExpandOpenChats];
+    [ud setBool:YES forKey:kKTPKeyOpenLinksInSafari];
+    [ud setBool:YES forKey:kKTPKeyConfirmVoiceCall];
     [self postChange];
 }
 
@@ -396,7 +423,7 @@ typedef NS_ENUM(NSInteger, KTPSettingsPage) {
         case KTPSettingsPageTabBar:
             return (section == 0) ? 1 : 6;
         case KTPSettingsPageChat:
-            return 3;
+            return 5;
         case KTPSettingsPageHomeFeed:
             return 3;
     }
@@ -427,7 +454,7 @@ typedef NS_ENUM(NSInteger, KTPSettingsPage) {
             }
             return nil;
         case KTPSettingsPageChat: {
-            NSString *text = @"'삭제된 메시지 보기'는 모두에게서 삭제된 메시지(내가 삭제한 것 포함)를 남겨 둡니다. '위치/메타데이터 제거'는 바로 적용되며, 나머지 옵션은 앱을 완전히 종료했다가 다시 실행해야 적용됩니다.";
+            NSString *text = @"'삭제된 메시지 보기', '입력 중 표시 숨기기'는 앱을 완전히 종료했다가 다시 실행해야 적용되며, 나머지 옵션은 바로 적용됩니다.";
             return [text stringByAppendingFormat:@"\n입력 중 숨기기: %@ (막은 입력 신호 %d회)",
                     ktp_typing_hooked ? @"적용됨" : @"적용 안 됨", ktp_typing_blocked];
         }
@@ -491,7 +518,13 @@ typedef NS_ENUM(NSInteger, KTPSettingsPage) {
         if (indexPath.row == 1) {
             return [self makeSwitchCellWithTitle:@"입력 중 표시 숨기기" on:s.hideTyping tag:403];
         }
-        return [self makeSwitchCellWithTitle:@"전송 시 사진·영상 위치/메타데이터 제거" on:s.stripMetadata tag:404];
+        if (indexPath.row == 2) {
+            return [self makeSwitchCellWithTitle:@"전송 시 사진·영상 위치/메타데이터 제거" on:s.stripMetadata tag:404];
+        }
+        if (indexPath.row == 3) {
+            return [self makeSwitchCellWithTitle:@"외부 링크 Safari로 바로 열기" on:s.openLinksInSafari tag:406];
+        }
+        return [self makeSwitchCellWithTitle:@"보이스톡·페이스톡 발신 확인" on:s.confirmVoiceCall tag:407];
     }
 
     if (indexPath.row == 0) {
@@ -521,6 +554,8 @@ typedef NS_ENUM(NSInteger, KTPSettingsPage) {
         case 403: s.hideTyping = sender.isOn; break;
         case 404: s.stripMetadata = sender.isOn; break;
         case 405: s.expandOpenChats = sender.isOn; break;
+        case 406: s.openLinksInSafari = sender.isOn; break;
+        case 407: s.confirmVoiceCall = sender.isOn; break;
         default: break;
     }
 }
@@ -3029,6 +3064,271 @@ static void ktp_stripVideoMetadataAtFileURL(NSURL *fileURL, void (^done)(void)) 
 
 @end
 
+#pragma mark - Open External Links in Safari
+
+static const void *kKTPSafariURLKey = &kKTPSafariURLKey;
+static NSString *gKTPLastSafariURL = nil;
+static CFTimeInterval gKTPLastSafariTime = 0.0;
+
+static BOOL ktp_isExternalSafariURL(NSURL *url) {
+    if (!url) return NO;
+    NSString *scheme = url.scheme.lowercaseString;
+    if (![scheme isEqualToString:@"http"] && ![scheme isEqualToString:@"https"]) return NO;
+    NSString *host = url.host.lowercaseString;
+    if (host.length == 0) return NO;
+
+    NSArray<NSString *> *internalDomains = @[
+        @"kakao.com",
+        @"kakaocorp.com",
+        @"kakaopay.com",
+        @"kakaobank.com",
+        @"kakaomobility.com",
+        @"kakaogames.com",
+        @"kakaostyle.com",
+        @"kakaopage.com",
+        @"logins.daum.net",
+    ];
+    for (NSString *domain in internalDomains) {
+        if ([host isEqualToString:domain] || [host hasSuffix:[@"." stringByAppendingString:domain]]) {
+            return NO;
+        }
+    }
+    return YES;
+}
+
+static void ktp_openInSafariIfNeeded(NSURL *url) {
+    if (!url) return;
+    NSString *abs = url.absoluteString;
+    CFTimeInterval now = CACurrentMediaTime();
+    if (gKTPLastSafariURL && [gKTPLastSafariURL isEqualToString:abs] && (now - gKTPLastSafariTime) < 1.0) {
+        return;
+    }
+    gKTPLastSafariURL = abs;
+    gKTPLastSafariTime = now;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        [[UIApplication sharedApplication] openURL:url options:@{} completionHandler:nil];
+    });
+}
+
+@implementation SFSafariViewController (KaTalkPlusSafari)
+
+- (instancetype)ktp_initWithURL:(NSURL *)URL configuration:(SFSafariViewControllerConfiguration *)configuration {
+    id inst = [self ktp_initWithURL:URL configuration:configuration];
+    if (inst && URL) {
+        objc_setAssociatedObject(inst, kKTPSafariURLKey, URL, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
+    return inst;
+}
+
+@end
+
+@implementation UIViewController (KaTalkPlusSafari)
+
+- (void)ktp_presentViewController:(UIViewController *)viewControllerToPresent
+                         animated:(BOOL)flag
+                       completion:(void (^)(void))completion {
+    if ([KTPSettings shared].openLinksInSafari &&
+        [viewControllerToPresent isKindOfClass:[SFSafariViewController class]]) {
+        NSURL *url = objc_getAssociatedObject(viewControllerToPresent, kKTPSafariURLKey);
+        if (ktp_isExternalSafariURL(url)) {
+            ktp_openInSafariIfNeeded(url);
+            if (completion) completion();
+            return;
+        }
+    }
+    [self ktp_presentViewController:viewControllerToPresent animated:flag completion:completion];
+}
+
+@end
+
+@implementation WKWebView (KaTalkPlusSafari)
+
+- (WKNavigation *)ktp_loadRequest:(NSURLRequest *)request {
+    if ([KTPSettings shared].openLinksInSafari && ktp_isExternalSafariURL(request.URL)) {
+        UIResponder *resp = self;
+        UIViewController *ownerVC = nil;
+        while (resp) {
+            if ([resp isKindOfClass:[UIViewController class]]) {
+                ownerVC = (UIViewController *)resp;
+                break;
+            }
+            resp = resp.nextResponder;
+        }
+        if (ownerVC) {
+            NSString *clsName = NSStringFromClass([ownerVC class]);
+            BOOL isInAppBrowser = (ownerVC.presentingViewController != nil) ||
+                                  (clsName && ([clsName rangeOfString:@"Browser" options:NSCaseInsensitiveSearch].location != NSNotFound ||
+                                               [clsName rangeOfString:@"WebView" options:NSCaseInsensitiveSearch].location != NSNotFound));
+            if (isInAppBrowser) {
+                ktp_openInSafariIfNeeded(request.URL);
+                dispatch_async(dispatch_get_main_queue(), ^{
+                    if (ownerVC.navigationController && ownerVC.navigationController.viewControllers.count > 1) {
+                        [ownerVC.navigationController popViewControllerAnimated:YES];
+                    } else if (ownerVC.presentingViewController) {
+                        [ownerVC dismissViewControllerAnimated:YES completion:nil];
+                    }
+                });
+                return nil;
+            }
+        }
+    }
+    return [self ktp_loadRequest:request];
+}
+
+@end
+
+#pragma mark - VoiceTalk / FaceTalk Call Confirmation
+
+static BOOL gKTPCallConfirmed = NO;
+
+static void ktp_presentCallConfirmAlert(UIWindow *window,
+                                        NSString *callLabel,
+                                        void (^onConfirm)(void),
+                                        void (^onCancel)(void)) {
+    if (!window) {
+        if (onConfirm) onConfirm();
+        return;
+    }
+    UIViewController *topVC = ktp_topViewControllerInWindow(window);
+    if (!topVC || [topVC isKindOfClass:[UIAlertController class]]) {
+        if (onConfirm) onConfirm();
+        return;
+    }
+    NSString *msg = (callLabel.length > 0)
+        ? [NSString stringWithFormat:@"%@을(를) 거시겠습니까?", callLabel]
+        : @"통화를 거시겠습니까?";
+    UIAlertController *alert =
+        [UIAlertController alertControllerWithTitle:@"통화 발신 확인"
+                                            message:msg
+                                     preferredStyle:UIAlertControllerStyleAlert];
+    [alert addAction:[UIAlertAction actionWithTitle:@"취소"
+                                              style:UIAlertActionStyleCancel
+                                            handler:^(UIAlertAction * _Nonnull action) {
+        if (onCancel) onCancel();
+    }]];
+    [alert addAction:[UIAlertAction actionWithTitle:@"통화 걸기"
+                                              style:UIAlertActionStyleDefault
+                                            handler:^(UIAlertAction * _Nonnull action) {
+        if (onConfirm) onConfirm();
+    }]];
+    [topVC presentViewController:alert animated:YES completion:nil];
+}
+
+static NSString *ktp_findCallKeywordInView(UIView *view, int depth) {
+    if (!view || depth >= 4) return nil;
+    NSArray<NSString *> *keywords = @[@"보이스톡", @"페이스톡", @"무료통화"];
+
+    NSString *acc = view.accessibilityLabel;
+    if (acc.length > 0 && acc.length <= 12) {
+        for (NSString *kw in keywords) {
+            if ([acc containsString:kw]) return kw;
+        }
+    }
+    if ([view isKindOfClass:[UILabel class]]) {
+        NSString *txt = ((UILabel *)view).text;
+        if (txt.length > 0 && txt.length <= 12) {
+            for (NSString *kw in keywords) {
+                if ([txt containsString:kw]) return kw;
+            }
+        }
+    }
+    if ([view isKindOfClass:[UIButton class]]) {
+        NSString *title = [((UIButton *)view) titleForState:UIControlStateNormal];
+        if (title.length > 0 && title.length <= 12) {
+            for (NSString *kw in keywords) {
+                if ([title containsString:kw]) return kw;
+            }
+        }
+    }
+    for (UIView *sub in view.subviews) {
+        NSString *found = ktp_findCallKeywordInView(sub, depth + 1);
+        if (found) return found;
+    }
+    return nil;
+}
+
+static BOOL ktp_isInsideAlertOrSettings(UIView *view) {
+    UIResponder *resp = view;
+    while (resp) {
+        if ([resp isKindOfClass:[UIAlertController class]] ||
+            [resp isKindOfClass:[KTPSettingsViewController class]] ||
+            [resp isKindOfClass:[KTPSettingsDetailViewController class]]) {
+            return YES;
+        }
+        resp = resp.nextResponder;
+    }
+    return NO;
+}
+
+@implementation UIApplication (KaTalkPlusCallConfirm)
+
+- (BOOL)ktp_sendAction:(SEL)action to:(id)target from:(id)sender forEvent:(UIEvent *)event {
+    if ([KTPSettings shared].confirmVoiceCall &&
+        !gKTPCallConfirmed &&
+        [sender isKindOfClass:[UIView class]]) {
+        UIView *senderView = (UIView *)sender;
+        if (!ktp_isInsideAlertOrSettings(senderView)) {
+            NSString *kw = ktp_findCallKeywordInView(senderView, 0);
+            if (kw.length > 0) {
+                UIWindow *win = senderView.window;
+                __weak typeof(self) weakSelf = self;
+                ktp_presentCallConfirmAlert(win, kw, ^{
+                    gKTPCallConfirmed = YES;
+                    [weakSelf ktp_sendAction:action to:target from:sender forEvent:event];
+                    gKTPCallConfirmed = NO;
+                }, nil);
+                return YES;
+            }
+        }
+    }
+    return [self ktp_sendAction:action to:target from:sender forEvent:event];
+}
+
+@end
+
+@implementation CXCallController (KaTalkPlusCallConfirm)
+
+- (void)ktp_requestTransaction:(CXTransaction *)transaction completion:(void (^)(NSError * _Nullable error))completion {
+    if ([KTPSettings shared].confirmVoiceCall && !gKTPCallConfirmed) {
+        BOOL hasStartCall = NO;
+        BOOL isVideoCall = NO;
+        for (CXAction *act in transaction.actions) {
+            if ([act isKindOfClass:[CXStartCallAction class]]) {
+                hasStartCall = YES;
+                isVideoCall = ((CXStartCallAction *)act).isVideo;
+                break;
+            }
+        }
+        if (hasStartCall) {
+            NSString *label = isVideoCall ? @"페이스톡" : @"보이스톡";
+            __weak typeof(self) weakSelf = self;
+            dispatch_async(dispatch_get_main_queue(), ^{
+                UIWindow *win = nil;
+                for (UIWindow *w in ktp_allWindows()) {
+                    if (w.isKeyWindow) { win = w; break; }
+                }
+                if (!win) win = ktp_allWindows().firstObject;
+                ktp_presentCallConfirmAlert(win, label, ^{
+                    gKTPCallConfirmed = YES;
+                    [weakSelf ktp_requestTransaction:transaction completion:completion];
+                    gKTPCallConfirmed = NO;
+                }, ^{
+                    if (completion) {
+                        NSError *err = [NSError errorWithDomain:@"KaTalkPlus"
+                                                           code:1
+                                                       userInfo:@{NSLocalizedDescriptionKey: @"사용자가 발신을 취소했습니다."}];
+                        completion(err);
+                    }
+                });
+            });
+            return;
+        }
+    }
+    [self ktp_requestTransaction:transaction completion:completion];
+}
+
+@end
+
 static void ktp_swizzle(Class cls, SEL origSel, SEL swizSel) {
     Method orig = class_getInstanceMethod(cls, origSel);
     Method swiz = class_getInstanceMethod(cls, swizSel);
@@ -3165,6 +3465,21 @@ static void ktp_init(void) {
         ktp_swizzle([AVAssetExportSession class],
                     @selector(exportAsynchronouslyWithCompletionHandler:),
                     @selector(ktp_exportAsynchronouslyWithCompletionHandler:));
+        ktp_swizzle([SFSafariViewController class],
+                    @selector(initWithURL:configuration:),
+                    @selector(ktp_initWithURL:configuration:));
+        ktp_swizzle([UIViewController class],
+                    @selector(presentViewController:animated:completion:),
+                    @selector(ktp_presentViewController:animated:completion:));
+        ktp_swizzle([WKWebView class],
+                    @selector(loadRequest:),
+                    @selector(ktp_loadRequest:));
+        ktp_swizzle([UIApplication class],
+                    @selector(sendAction:to:from:forEvent:),
+                    @selector(ktp_sendAction:to:from:forEvent:));
+        ktp_swizzle([CXCallController class],
+                    @selector(requestTransaction:completion:),
+                    @selector(ktp_requestTransaction:completion:));
         ktp_blockSubTabToggle();
         ktp_installAutoExpandOpenChats();
         [[KTPMediaSaver shared] start];
