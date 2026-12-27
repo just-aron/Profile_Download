@@ -1918,6 +1918,9 @@ static void ktp_applyGlassToHandle(KTPTabBarHandle *handle) {
 
 static void ktp_applyAllToHandle(KTPTabBarHandle *handle) {
     if (!handle || !handle.barView || gKTPInLayoutApply) return;
+    // On iOS 26 a system UITabBar already draws Liquid Glass. Changing one from its
+    // own layout pass made UITabBarController lay out forever (watchdog 8BADF00D).
+    if ([handle.barView isKindOfClass:[UITabBar class]] && NSClassFromString(@"UIGlassEffect")) return;
     gKTPInLayoutApply = YES;
     ktp_applyTabVisibilityToHandle(handle);
     ktp_applyGlassToHandle(handle);
