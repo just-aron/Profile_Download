@@ -134,34 +134,7 @@ static NSArray<UIWindow *> *ktp_allWindows(void) {
 - (BOOL)importJSONString:(NSString *)json;
 @end
 
-@implementation KTPSettings {
-    BOOL _photoSaverEnabled;
-    BOOL _oneFingerEnabled;
-    BOOL _twoFingerEnabled;
-    BOOL _videoEnabled;
-    BOOL _glassTabBarEnabled;
-    CGFloat _glassMargin;
-    CGFloat _glassHeight;
-    BOOL _showTabChats;
-    BOOL _showTabOpenChats;
-    BOOL _showTabShopping;
-    BOOL _showTabMore;
-    BOOL _adBlockEnabled;
-    BOOL _hideCommunity;
-    BOOL _keepDeleted;
-    BOOL _blockNewsTab;
-    BOOL _blockShortformTab;
-    BOOL _blockMoreSubTabs;
-    BOOL _hideTyping;
-    BOOL _stripMetadata;
-    BOOL _expandOpenChats;
-    BOOL _openLinksInSafari;
-    BOOL _confirmVoiceCall;
-    BOOL _cleanLinkTracking;
-    BOOL _dismissKeyboardOnScroll;
-    BOOL _muteVideosByDefault;
-    BOOL _videoSpeedControlEnabled;
-}
+@implementation KTPSettings
 
 + (instancetype)shared {
     static KTPSettings *instance = nil;
@@ -170,36 +143,6 @@ static NSArray<UIWindow *> *ktp_allWindows(void) {
         instance = [[self alloc] init];
     });
     return instance;
-}
-
-- (void)reloadFromDefaults {
-    NSUserDefaults *ud = [NSUserDefaults standardUserDefaults];
-    _photoSaverEnabled = [ud boolForKey:kKTPKeyPhotoSaverEnabled];
-    _oneFingerEnabled = [ud boolForKey:kKTPKeyOneFingerEnabled];
-    _twoFingerEnabled = [ud boolForKey:kKTPKeyTwoFingerEnabled];
-    _videoEnabled = [ud boolForKey:kKTPKeyVideoEnabled];
-    _glassTabBarEnabled = [ud boolForKey:kKTPKeyGlassTabBarEnabled];
-    _glassMargin = (CGFloat)MIN(28.0, MAX(6.0, [ud doubleForKey:kKTPKeyGlassMargin]));
-    _glassHeight = (CGFloat)MIN(68.0, MAX(48.0, [ud doubleForKey:kKTPKeyGlassHeight]));
-    _showTabChats = [ud boolForKey:kKTPKeyShowTabChats];
-    _showTabOpenChats = [ud boolForKey:kKTPKeyShowTabOpenChats];
-    _showTabShopping = [ud boolForKey:kKTPKeyShowTabShopping];
-    _showTabMore = [ud boolForKey:kKTPKeyShowTabMore];
-    _adBlockEnabled = [ud boolForKey:kKTPKeyAdBlockEnabled];
-    _hideCommunity = [ud boolForKey:kKTPKeyHideCommunity];
-    _keepDeleted = [ud boolForKey:kKTPKeyKeepDeleted];
-    _blockNewsTab = [ud boolForKey:kKTPKeyBlockNewsTab];
-    _blockShortformTab = [ud boolForKey:kKTPKeyBlockShortformTab];
-    _blockMoreSubTabs = [ud boolForKey:kKTPKeyBlockMoreSubTabs];
-    _hideTyping = [ud boolForKey:kKTPKeyHideTyping];
-    _stripMetadata = [ud boolForKey:kKTPKeyStripMetadata];
-    _expandOpenChats = [ud boolForKey:kKTPKeyExpandOpenChats];
-    _openLinksInSafari = [ud boolForKey:kKTPKeyOpenLinksInSafari];
-    _confirmVoiceCall = [ud boolForKey:kKTPKeyConfirmVoiceCall];
-    _cleanLinkTracking = [ud boolForKey:kKTPKeyCleanLinkTracking];
-    _dismissKeyboardOnScroll = [ud boolForKey:kKTPKeyDismissKeyboardOnScroll];
-    _muteVideosByDefault = [ud boolForKey:kKTPKeyMuteVideosByDefault];
-    _videoSpeedControlEnabled = [ud boolForKey:kKTPKeyVideoSpeedControl];
 }
 
 - (instancetype)init {
@@ -233,7 +176,6 @@ static NSArray<UIWindow *> *ktp_allWindows(void) {
             kKTPKeyMuteVideosByDefault: @NO,
             kKTPKeyVideoSpeedControl: @NO,
         }];
-        [self reloadFromDefaults];
     }
     return self;
 }
@@ -242,201 +184,216 @@ static NSArray<UIWindow *> *ktp_allWindows(void) {
     [[NSNotificationCenter defaultCenter] postNotificationName:kKTPSettingsDidChangeNotification object:self];
 }
 
-- (BOOL)photoSaverEnabled { return _photoSaverEnabled; }
+- (BOOL)photoSaverEnabled {
+    return [[NSUserDefaults standardUserDefaults] boolForKey:kKTPKeyPhotoSaverEnabled];
+}
 - (void)setPhotoSaverEnabled:(BOOL)val {
-    if (_photoSaverEnabled == val) return;
-    _photoSaverEnabled = val;
     [[NSUserDefaults standardUserDefaults] setBool:val forKey:kKTPKeyPhotoSaverEnabled];
     [self postChange];
 }
 
-- (BOOL)oneFingerEnabled { return _oneFingerEnabled; }
+- (BOOL)oneFingerEnabled {
+    return [[NSUserDefaults standardUserDefaults] boolForKey:kKTPKeyOneFingerEnabled];
+}
 - (void)setOneFingerEnabled:(BOOL)val {
-    if (_oneFingerEnabled == val) return;
-    _oneFingerEnabled = val;
     [[NSUserDefaults standardUserDefaults] setBool:val forKey:kKTPKeyOneFingerEnabled];
     [self postChange];
 }
 
-- (BOOL)twoFingerEnabled { return _twoFingerEnabled; }
+- (BOOL)twoFingerEnabled {
+    return [[NSUserDefaults standardUserDefaults] boolForKey:kKTPKeyTwoFingerEnabled];
+}
 - (void)setTwoFingerEnabled:(BOOL)val {
-    if (_twoFingerEnabled == val) return;
-    _twoFingerEnabled = val;
     [[NSUserDefaults standardUserDefaults] setBool:val forKey:kKTPKeyTwoFingerEnabled];
     [self postChange];
 }
 
-- (BOOL)videoEnabled { return _videoEnabled; }
+- (BOOL)videoEnabled {
+    return [[NSUserDefaults standardUserDefaults] boolForKey:kKTPKeyVideoEnabled];
+}
 - (void)setVideoEnabled:(BOOL)val {
-    if (_videoEnabled == val) return;
-    _videoEnabled = val;
     [[NSUserDefaults standardUserDefaults] setBool:val forKey:kKTPKeyVideoEnabled];
     [self postChange];
 }
 
-- (BOOL)glassTabBarEnabled { return _glassTabBarEnabled; }
+- (BOOL)glassTabBarEnabled {
+    return [[NSUserDefaults standardUserDefaults] boolForKey:kKTPKeyGlassTabBarEnabled];
+}
 - (void)setGlassTabBarEnabled:(BOOL)val {
-    if (_glassTabBarEnabled == val) return;
-    _glassTabBarEnabled = val;
     [[NSUserDefaults standardUserDefaults] setBool:val forKey:kKTPKeyGlassTabBarEnabled];
     [self postChange];
 }
 
-- (CGFloat)glassMargin { return _glassMargin; }
+- (CGFloat)glassMargin {
+    double v = [[NSUserDefaults standardUserDefaults] doubleForKey:kKTPKeyGlassMargin];
+    return (CGFloat)MIN(28.0, MAX(6.0, v));
+}
 - (void)setGlassMargin:(CGFloat)val {
     CGFloat clamped = MIN(28.0, MAX(6.0, val));
-    if (fabs(_glassMargin - clamped) < 0.001) return;
-    _glassMargin = clamped;
     [[NSUserDefaults standardUserDefaults] setDouble:(double)clamped forKey:kKTPKeyGlassMargin];
     [self postChange];
 }
 
-- (CGFloat)glassHeight { return _glassHeight; }
+- (CGFloat)glassHeight {
+    double v = [[NSUserDefaults standardUserDefaults] doubleForKey:kKTPKeyGlassHeight];
+    return (CGFloat)MIN(68.0, MAX(48.0, v));
+}
 - (void)setGlassHeight:(CGFloat)val {
     CGFloat clamped = MIN(68.0, MAX(48.0, val));
-    if (fabs(_glassHeight - clamped) < 0.001) return;
-    _glassHeight = clamped;
     [[NSUserDefaults standardUserDefaults] setDouble:(double)clamped forKey:kKTPKeyGlassHeight];
     [self postChange];
 }
 
-- (BOOL)showTabChats { return _showTabChats; }
+- (BOOL)showTabChats {
+    return [[NSUserDefaults standardUserDefaults] boolForKey:kKTPKeyShowTabChats];
+}
 - (void)setShowTabChats:(BOOL)val {
-    if (_showTabChats == val) return;
-    _showTabChats = val;
     [[NSUserDefaults standardUserDefaults] setBool:val forKey:kKTPKeyShowTabChats];
     [self postChange];
 }
 
-- (BOOL)showTabOpenChats { return _showTabOpenChats; }
+- (BOOL)showTabOpenChats {
+    return [[NSUserDefaults standardUserDefaults] boolForKey:kKTPKeyShowTabOpenChats];
+}
 - (void)setShowTabOpenChats:(BOOL)val {
-    if (_showTabOpenChats == val) return;
-    _showTabOpenChats = val;
     [[NSUserDefaults standardUserDefaults] setBool:val forKey:kKTPKeyShowTabOpenChats];
     [self postChange];
 }
 
-- (BOOL)showTabShopping { return _showTabShopping; }
+- (BOOL)showTabShopping {
+    return [[NSUserDefaults standardUserDefaults] boolForKey:kKTPKeyShowTabShopping];
+}
 - (void)setShowTabShopping:(BOOL)val {
-    if (_showTabShopping == val) return;
-    _showTabShopping = val;
     [[NSUserDefaults standardUserDefaults] setBool:val forKey:kKTPKeyShowTabShopping];
     [self postChange];
 }
 
-- (BOOL)showTabMore { return _showTabMore; }
+- (BOOL)showTabMore {
+    return [[NSUserDefaults standardUserDefaults] boolForKey:kKTPKeyShowTabMore];
+}
 - (void)setShowTabMore:(BOOL)val {
-    if (_showTabMore == val) return;
-    _showTabMore = val;
     [[NSUserDefaults standardUserDefaults] setBool:val forKey:kKTPKeyShowTabMore];
     [self postChange];
 }
 
-- (BOOL)adBlockEnabled { return _adBlockEnabled; }
+- (BOOL)adBlockEnabled {
+    return [[NSUserDefaults standardUserDefaults] boolForKey:kKTPKeyAdBlockEnabled];
+}
 - (void)setAdBlockEnabled:(BOOL)val {
-    if (_adBlockEnabled == val) return;
-    _adBlockEnabled = val;
     [[NSUserDefaults standardUserDefaults] setBool:val forKey:kKTPKeyAdBlockEnabled];
     [self postChange];
 }
 
-- (BOOL)hideTyping { return _hideTyping; }
+- (BOOL)hideTyping {
+    return [[NSUserDefaults standardUserDefaults] boolForKey:kKTPKeyHideTyping];
+}
 - (void)setHideTyping:(BOOL)val {
-    if (_hideTyping == val) return;
-    _hideTyping = val;
     [[NSUserDefaults standardUserDefaults] setBool:val forKey:kKTPKeyHideTyping];
+    [[NSUserDefaults standardUserDefaults] synchronize];
 }
 
-- (BOOL)blockNewsTab { return _blockNewsTab; }
+- (BOOL)blockNewsTab {
+    return [[NSUserDefaults standardUserDefaults] boolForKey:kKTPKeyBlockNewsTab];
+}
 - (void)setBlockNewsTab:(BOOL)val {
-    if (_blockNewsTab == val) return;
-    _blockNewsTab = val;
     [[NSUserDefaults standardUserDefaults] setBool:val forKey:kKTPKeyBlockNewsTab];
+    [[NSUserDefaults standardUserDefaults] synchronize];
 }
 
-- (BOOL)blockShortformTab { return _blockShortformTab; }
+- (BOOL)blockShortformTab {
+    return [[NSUserDefaults standardUserDefaults] boolForKey:kKTPKeyBlockShortformTab];
+}
 - (void)setBlockShortformTab:(BOOL)val {
-    if (_blockShortformTab == val) return;
-    _blockShortformTab = val;
     [[NSUserDefaults standardUserDefaults] setBool:val forKey:kKTPKeyBlockShortformTab];
+    [[NSUserDefaults standardUserDefaults] synchronize];
 }
 
-- (BOOL)blockMoreSubTabs { return _blockMoreSubTabs; }
+- (BOOL)blockMoreSubTabs {
+    return [[NSUserDefaults standardUserDefaults] boolForKey:kKTPKeyBlockMoreSubTabs];
+}
 - (void)setBlockMoreSubTabs:(BOOL)val {
-    if (_blockMoreSubTabs == val) return;
-    _blockMoreSubTabs = val;
     [[NSUserDefaults standardUserDefaults] setBool:val forKey:kKTPKeyBlockMoreSubTabs];
+    [[NSUserDefaults standardUserDefaults] synchronize];
 }
 
-- (BOOL)keepDeleted { return _keepDeleted; }
+- (BOOL)keepDeleted {
+    return [[NSUserDefaults standardUserDefaults] boolForKey:kKTPKeyKeepDeleted];
+}
 - (void)setKeepDeleted:(BOOL)val {
-    if (_keepDeleted == val) return;
-    _keepDeleted = val;
     [[NSUserDefaults standardUserDefaults] setBool:val forKey:kKTPKeyKeepDeleted];
+    [[NSUserDefaults standardUserDefaults] synchronize];
 }
 
-- (BOOL)hideCommunity { return _hideCommunity; }
+- (BOOL)hideCommunity {
+    return [[NSUserDefaults standardUserDefaults] boolForKey:kKTPKeyHideCommunity];
+}
 - (void)setHideCommunity:(BOOL)val {
-    if (_hideCommunity == val) return;
-    _hideCommunity = val;
     [[NSUserDefaults standardUserDefaults] setBool:val forKey:kKTPKeyHideCommunity];
     [self postChange];
 }
 
-- (BOOL)stripMetadata { return _stripMetadata; }
+- (BOOL)stripMetadata {
+    return [[NSUserDefaults standardUserDefaults] boolForKey:kKTPKeyStripMetadata];
+}
 - (void)setStripMetadata:(BOOL)val {
-    if (_stripMetadata == val) return;
-    _stripMetadata = val;
     [[NSUserDefaults standardUserDefaults] setBool:val forKey:kKTPKeyStripMetadata];
+    [[NSUserDefaults standardUserDefaults] synchronize];
 }
 
-- (BOOL)expandOpenChats { return _expandOpenChats; }
+- (BOOL)expandOpenChats {
+    return [[NSUserDefaults standardUserDefaults] boolForKey:kKTPKeyExpandOpenChats];
+}
 - (void)setExpandOpenChats:(BOOL)val {
-    if (_expandOpenChats == val) return;
-    _expandOpenChats = val;
     [[NSUserDefaults standardUserDefaults] setBool:val forKey:kKTPKeyExpandOpenChats];
+    [[NSUserDefaults standardUserDefaults] synchronize];
 }
 
-- (BOOL)openLinksInSafari { return _openLinksInSafari; }
+- (BOOL)openLinksInSafari {
+    return [[NSUserDefaults standardUserDefaults] boolForKey:kKTPKeyOpenLinksInSafari];
+}
 - (void)setOpenLinksInSafari:(BOOL)val {
-    if (_openLinksInSafari == val) return;
-    _openLinksInSafari = val;
     [[NSUserDefaults standardUserDefaults] setBool:val forKey:kKTPKeyOpenLinksInSafari];
+    [[NSUserDefaults standardUserDefaults] synchronize];
 }
 
-- (BOOL)confirmVoiceCall { return _confirmVoiceCall; }
+- (BOOL)confirmVoiceCall {
+    return [[NSUserDefaults standardUserDefaults] boolForKey:kKTPKeyConfirmVoiceCall];
+}
 - (void)setConfirmVoiceCall:(BOOL)val {
-    if (_confirmVoiceCall == val) return;
-    _confirmVoiceCall = val;
     [[NSUserDefaults standardUserDefaults] setBool:val forKey:kKTPKeyConfirmVoiceCall];
+    [[NSUserDefaults standardUserDefaults] synchronize];
 }
 
-- (BOOL)cleanLinkTracking { return _cleanLinkTracking; }
+- (BOOL)cleanLinkTracking {
+    return [[NSUserDefaults standardUserDefaults] boolForKey:kKTPKeyCleanLinkTracking];
+}
 - (void)setCleanLinkTracking:(BOOL)val {
-    if (_cleanLinkTracking == val) return;
-    _cleanLinkTracking = val;
     [[NSUserDefaults standardUserDefaults] setBool:val forKey:kKTPKeyCleanLinkTracking];
+    [[NSUserDefaults standardUserDefaults] synchronize];
 }
 
-- (BOOL)dismissKeyboardOnScroll { return _dismissKeyboardOnScroll; }
+- (BOOL)dismissKeyboardOnScroll {
+    return [[NSUserDefaults standardUserDefaults] boolForKey:kKTPKeyDismissKeyboardOnScroll];
+}
 - (void)setDismissKeyboardOnScroll:(BOOL)val {
-    if (_dismissKeyboardOnScroll == val) return;
-    _dismissKeyboardOnScroll = val;
     [[NSUserDefaults standardUserDefaults] setBool:val forKey:kKTPKeyDismissKeyboardOnScroll];
+    [[NSUserDefaults standardUserDefaults] synchronize];
 }
 
-- (BOOL)muteVideosByDefault { return _muteVideosByDefault; }
+- (BOOL)muteVideosByDefault {
+    return [[NSUserDefaults standardUserDefaults] boolForKey:kKTPKeyMuteVideosByDefault];
+}
 - (void)setMuteVideosByDefault:(BOOL)val {
-    if (_muteVideosByDefault == val) return;
-    _muteVideosByDefault = val;
     [[NSUserDefaults standardUserDefaults] setBool:val forKey:kKTPKeyMuteVideosByDefault];
+    [[NSUserDefaults standardUserDefaults] synchronize];
 }
 
-- (BOOL)videoSpeedControlEnabled { return _videoSpeedControlEnabled; }
+- (BOOL)videoSpeedControlEnabled {
+    return [[NSUserDefaults standardUserDefaults] boolForKey:kKTPKeyVideoSpeedControl];
+}
 - (void)setVideoSpeedControlEnabled:(BOOL)val {
-    if (_videoSpeedControlEnabled == val) return;
-    _videoSpeedControlEnabled = val;
     [[NSUserDefaults standardUserDefaults] setBool:val forKey:kKTPKeyVideoSpeedControl];
+    [[NSUserDefaults standardUserDefaults] synchronize];
     [self postChange];
 }
 
@@ -495,7 +452,7 @@ static NSArray<UIWindow *> *ktp_allWindows(void) {
         }
     }
     if (appliedAny) {
-        [self reloadFromDefaults];
+        [ud synchronize];
         [self postChange];
     }
     return appliedAny;
@@ -540,7 +497,6 @@ static NSArray<UIWindow *> *ktp_allWindows(void) {
     [ud setBool:NO forKey:kKTPKeyDismissKeyboardOnScroll];
     [ud setBool:NO forKey:kKTPKeyMuteVideosByDefault];
     [ud setBool:NO forKey:kKTPKeyVideoSpeedControl];
-    [self reloadFromDefaults];
     [self postChange];
 }
 
@@ -989,13 +945,6 @@ typedef NS_ENUM(NSInteger, KTPSettingsPage) {
 }
 
 static UIImage *ktp_settingsBadgeIcon(NSString *symbolName, UIColor *bgColor, UIColor *fgColor) {
-    static NSMutableDictionary<NSString *, UIImage *> *iconCache = nil;
-    if (!iconCache) {
-        iconCache = [NSMutableDictionary dictionary];
-    }
-    UIImage *cached = iconCache[symbolName];
-    if (cached) return cached;
-
     CGSize size = CGSizeMake(30.0, 30.0);
     UIGraphicsImageRenderer *renderer = [[UIGraphicsImageRenderer alloc] initWithSize:size];
     UIImage *img = [renderer imageWithActions:^(UIGraphicsImageRendererContext *ctx) {
@@ -1024,11 +973,7 @@ static UIImage *ktp_settingsBadgeIcon(NSString *symbolName, UIColor *bgColor, UI
             }
         }
     }];
-    UIImage *result = [img imageWithRenderingMode:UIImageRenderingModeAlwaysOriginal];
-    if (result && symbolName) {
-        iconCache[symbolName] = result;
-    }
-    return result;
+    return [img imageWithRenderingMode:UIImageRenderingModeAlwaysOriginal];
 }
 
 - (UITableViewCell *)makeMenuCellWithTitle:(NSString *)title symbol:(NSString *)symbolName bgColor:(UIColor *)bgColor fgColor:(UIColor *)fgColor {
@@ -1680,7 +1625,6 @@ static BOOL ktp_scrollVisibleListToTop(UIView *view, UIWindow *window);
 }
 
 - (void)ktp_syncBadges {
-    if ([UIApplication sharedApplication].applicationState != UIApplicationStateActive) return;
     if (!self.window || self.hidden || self.handle.tabItems.count != 5) return;
     for (UITabBarItem *item in self.items) {
         NSString *badge = ktp_badgeValueForTabItem(self.handle.tabItems[item.tag]);
@@ -3221,36 +3165,20 @@ void ktp_registerDeletedMediaTime(long long sentAt) {
         if (!gKTPDeletedMediaTimeStrings) {
             gKTPDeletedMediaTimeStrings = [NSMutableSet set];
         }
-        static NSDateFormatter *dfAMPM = nil;
-        static NSDateFormatter *df24Padded = nil;
-        static NSDateFormatter *df24Short = nil;
-        static dispatch_once_t onceToken;
-        dispatch_once(&onceToken, ^{
-            NSLocale *koLocale = [NSLocale localeWithLocaleIdentifier:@"ko_KR"];
-            NSTimeZone *localTZ = [NSTimeZone localTimeZone];
-            dfAMPM = [[NSDateFormatter alloc] init];
-            dfAMPM.locale = koLocale;
-            dfAMPM.timeZone = localTZ;
-            dfAMPM.dateFormat = @"a h:mm";
+        NSDateFormatter *df = [[NSDateFormatter alloc] init];
+        df.locale = [NSLocale localeWithLocaleIdentifier:@"ko_KR"];
+        df.timeZone = [NSTimeZone localTimeZone];
 
-            df24Padded = [[NSDateFormatter alloc] init];
-            df24Padded.locale = koLocale;
-            df24Padded.timeZone = localTZ;
-            df24Padded.dateFormat = @"HH:mm";
-
-            df24Short = [[NSDateFormatter alloc] init];
-            df24Short.locale = koLocale;
-            df24Short.timeZone = localTZ;
-            df24Short.dateFormat = @"H:mm";
-        });
-
-        NSString *s1 = [dfAMPM stringFromDate:date];
+        df.dateFormat = @"a h:mm";
+        NSString *s1 = [df stringFromDate:date];
         if (s1.length > 0) [gKTPDeletedMediaTimeStrings addObject:s1];
 
-        NSString *s2 = [df24Padded stringFromDate:date];
+        df.dateFormat = @"HH:mm";
+        NSString *s2 = [df stringFromDate:date];
         if (s2.length > 0) [gKTPDeletedMediaTimeStrings addObject:s2];
 
-        NSString *s3 = [df24Short stringFromDate:date];
+        df.dateFormat = @"H:mm";
+        NSString *s3 = [df stringFromDate:date];
         if (s3.length > 0) [gKTPDeletedMediaTimeStrings addObject:s3];
     });
 }
@@ -3349,8 +3277,8 @@ void ktp_styleDeletedChatTable(UITableView *table) {
 
         // Text deleted messages keep their original full-cell dimming.
         if (ktp_styledLabelHasDeletedPrefix(content, 0)) {
-            if (fabs(content.alpha - 0.5) > 0.01) content.alpha = 0.5;
-            if (badge && !badge.hidden) badge.hidden = YES;
+            content.alpha = 0.5;
+            if (badge) badge.hidden = YES;
             continue;
         }
 
@@ -3364,8 +3292,8 @@ void ktp_styleDeletedChatTable(UITableView *table) {
         }
 
         if (isDeletedMedia && mediaView) {
-            if (fabs(content.alpha - 1.0) > 0.01) content.alpha = 1.0;
-            if (fabs(mediaView.alpha - 0.60) > 0.01) mediaView.alpha = 0.60;
+            content.alpha = 1.0;
+            mediaView.alpha = 0.60;
             objc_setAssociatedObject(cell, kKTPDimmedMediaViewKey, mediaView, OBJC_ASSOCIATION_ASSIGN);
 
             if (!badge) {
@@ -3383,17 +3311,12 @@ void ktp_styleDeletedChatTable(UITableView *table) {
             }
 
             CGRect mediaRect = [mediaView convertRect:mediaView.bounds toView:content];
-            CGRect targetBadgeFrame = CGRectMake(mediaRect.origin.x + 8.0, mediaRect.origin.y + 8.0, 46.0, 20.0);
-            if (!CGRectEqualToRect(badge.frame, targetBadgeFrame)) {
-                badge.frame = targetBadgeFrame;
-            }
-            if (badge.hidden) badge.hidden = NO;
-            if (content.subviews.lastObject != badge) {
-                [content bringSubviewToFront:badge];
-            }
+            badge.frame = CGRectMake(mediaRect.origin.x + 8.0, mediaRect.origin.y + 8.0, 46.0, 20.0);
+            badge.hidden = NO;
+            [content bringSubviewToFront:badge];
         } else {
-            if (fabs(content.alpha - 1.0) > 0.01) content.alpha = 1.0;
-            if (badge && !badge.hidden) badge.hidden = YES;
+            content.alpha = 1.0;
+            if (badge) badge.hidden = YES;
         }
     }
 }
@@ -3657,29 +3580,19 @@ static BOOL ktp_isExternalSafariURL(NSURL *url) {
     NSString *host = url.host.lowercaseString;
     if (host.length == 0) return NO;
 
-    static NSArray<NSString *> *internalDomains = nil;
-    static NSArray<NSString *> *internalSuffixes = nil;
-    static dispatch_once_t onceToken;
-    dispatch_once(&onceToken, ^{
-        internalDomains = @[
-            @"kakao.com",
-            @"kakaocorp.com",
-            @"kakaopay.com",
-            @"kakaobank.com",
-            @"kakaomobility.com",
-            @"kakaogames.com",
-            @"kakaostyle.com",
-            @"kakaopage.com",
-            @"logins.daum.net",
-        ];
-        NSMutableArray<NSString *> *suffixes = [NSMutableArray arrayWithCapacity:internalDomains.count];
-        for (NSString *domain in internalDomains) {
-            [suffixes addObject:[@"." stringByAppendingString:domain]];
-        }
-        internalSuffixes = [suffixes copy];
-    });
-    for (NSUInteger i = 0; i < internalDomains.count; i++) {
-        if ([host isEqualToString:internalDomains[i]] || [host hasSuffix:internalSuffixes[i]]) {
+    NSArray<NSString *> *internalDomains = @[
+        @"kakao.com",
+        @"kakaocorp.com",
+        @"kakaopay.com",
+        @"kakaobank.com",
+        @"kakaomobility.com",
+        @"kakaogames.com",
+        @"kakaostyle.com",
+        @"kakaopage.com",
+        @"logins.daum.net",
+    ];
+    for (NSString *domain in internalDomains) {
+        if ([host isEqualToString:domain] || [host hasSuffix:[@"." stringByAppendingString:domain]]) {
             return NO;
         }
     }
@@ -3761,10 +3674,7 @@ static BOOL ktp_isDeletedMessageCell(UITableViewCell *cell) {
 
 - (void)ktp_sendEvent:(UIEvent *)event {
     if (event.type == UIEventTypeTouches && [KTPSettings shared].keepDeleted) {
-        static Class chatTableCls = Nil;
-        if (!chatTableCls) {
-            chatTableCls = objc_getClass("KakaoTalk.ChattingTableView");
-        }
+        Class chatTableCls = objc_getClass("KakaoTalk.ChattingTableView");
         if (chatTableCls) {
             for (UITouch *touch in [event allTouches]) {
                 if (touch.phase != UITouchPhaseBegan) continue;
@@ -3922,11 +3832,7 @@ static void ktp_presentCallConfirmAlert(UIWindow *window,
 
 static NSString *ktp_findCallKeywordInView(UIView *view, int depth) {
     if (!view || depth >= 4) return nil;
-    static NSArray<NSString *> *keywords = nil;
-    static dispatch_once_t onceToken;
-    dispatch_once(&onceToken, ^{
-        keywords = @[@"보이스톡", @"페이스톡", @"무료통화"];
-    });
+    NSArray<NSString *> *keywords = @[@"보이스톡", @"페이스톡", @"무료통화"];
 
     NSString *acc = view.accessibilityLabel;
     if (acc.length > 0 && acc.length <= 12) {
@@ -4176,9 +4082,7 @@ static CGRect ktp_findVideoScrubberRectInWindow(UIWindow *win) {
 @property (nonatomic, weak) AVPlayer *activePlayer;
 @property (nonatomic, weak) AVPlayerItem *activeItem;
 @property (nonatomic, assign) float sessionRate;
-@property (nonatomic, assign) float lastSyncedRate;
 @property (nonatomic, assign) BOOL expanded;
-@property (nonatomic, assign) BOOL lastSyncedExpanded;
 @property (nonatomic, assign) NSInteger missCount;
 @property (nonatomic, strong) NSTimer *pollTimer;
 @property (nonatomic, strong) UIVisualEffectView *overlayView;
@@ -4554,9 +4458,7 @@ static CGRect ktp_findVideoScrubberRectInWindow(UIWindow *win) {
     if (self.overlayView.superview != foundWin) {
         [foundWin addSubview:self.overlayView];
     }
-    if (foundWin.subviews.lastObject != self.overlayView) {
-        [foundWin bringSubviewToFront:self.overlayView];
-    }
+    [foundWin bringSubviewToFront:self.overlayView];
 
     CGFloat winW = foundWin.bounds.size.width;
     CGFloat safeTop = 44.0;
@@ -4564,7 +4466,6 @@ static CGRect ktp_findVideoScrubberRectInWindow(UIWindow *win) {
         safeTop = foundWin.safeAreaInsets.top;
     }
 
-    BOOL wasVisible = (!self.overlayView.hidden && self.overlayView.alpha >= 0.99);
     CGRect targetFrame;
     if (self.expanded) {
         CGFloat panelW = MIN(winW - 32.0, 360.0);
@@ -4572,32 +4473,25 @@ static CGRect ktp_findVideoScrubberRectInWindow(UIWindow *win) {
         CGFloat x = (winW - panelW) / 2.0;
         CGFloat y = MAX(safeTop + 60.0, scrubberRect.origin.y - 10.0 - panelH);
         targetFrame = CGRectMake(x, y, panelW, panelH);
-        if (!self.pillButton.hidden) self.pillButton.hidden = YES;
-        if (self.panelView.hidden) self.panelView.hidden = NO;
+        self.pillButton.hidden = YES;
+        self.panelView.hidden = NO;
+        self.panelView.frame = self.overlayView.bounds;
     } else {
         CGFloat pillW = 72.0;
         CGFloat pillH = 32.0;
         CGFloat x = winW - 16.0 - pillW;
         CGFloat y = MAX(safeTop + 60.0, scrubberRect.origin.y - 10.0 - pillH);
         targetFrame = CGRectMake(x, y, pillW, pillH);
-        if (self.pillButton.hidden) self.pillButton.hidden = NO;
-        if (!self.panelView.hidden) self.panelView.hidden = YES;
+        self.pillButton.hidden = NO;
+        self.panelView.hidden = YES;
     }
 
-    if (!CGRectEqualToRect(self.overlayView.frame, targetFrame)) {
-        self.overlayView.frame = targetFrame;
-        self.pillButton.frame = self.overlayView.bounds;
-        self.panelView.frame = self.overlayView.bounds;
-    }
-    if (!wasVisible ||
-        fabsf(self.lastSyncedRate - self.sessionRate) > 0.001f ||
-        self.lastSyncedExpanded != self.expanded) {
-        [self syncUIToRate];
-        self.lastSyncedRate = self.sessionRate;
-        self.lastSyncedExpanded = self.expanded;
-    }
+    self.overlayView.frame = targetFrame;
+    self.pillButton.frame = self.overlayView.bounds;
+    self.panelView.frame = self.overlayView.bounds;
+    [self syncUIToRate];
 
-    if (!wasVisible) {
+    if (self.overlayView.hidden || self.overlayView.alpha < 0.99) {
         self.overlayView.hidden = NO;
         [UIView animateWithDuration:0.15 animations:^{
             self.overlayView.alpha = 1.0;
