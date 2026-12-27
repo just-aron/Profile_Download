@@ -400,6 +400,49 @@ static void init_adcells(void) {
 }
 
 // ---------------------------------------------------------------------------
+// News feed banner: its section has a fixed height, so the cell cannot shrink
+// itself. The section is rebuilt with a 0.1pt group. Its caller is recognised
+// by the code that follows the call (insets top 6 / bottom 16), which appears
+// exactly once in both 26.10.0 and 26.11.2.
+// ---------------------------------------------------------------------------
+static id (*g_sectionWithGroup)(id, SEL, id);
+
+static int is_news_banner(const unsigned *ret) {
+    static const unsigned sig[5] = { // ret+16: fmov d0,#16; movi v1,#0; fcsel d2; fmov d0,#6; movi v3,#0
+        0x1e661000, 0x6f00e401, 0x1e601c22, 0x1e631000, 0x6f00e403 };
+    for (int i = 0; i < 5; i++)
+        if (ret[4 + i] != sig[i]) return 0;
+    return 1;
+}
+
+static id h_sectionWithGroup(id self, SEL cmd, id group) {
+    if (is_news_banner((const unsigned *)__builtin_return_address(0))) {
+        id dim = (id)objc_getClass("NSCollectionLayoutDimension");
+        id w = MSG(id, id, SEL, double)(dim, sel_registerName("fractionalWidthDimension:"), 1.0);
+        id h = MSG(id, id, SEL, double)(dim, sel_registerName("absoluteDimension:"), 0.1);
+        id size = MSG(id, id, SEL, id, id)((id)objc_getClass("NSCollectionLayoutSize"),
+                      sel_registerName("sizeWithWidthDimension:heightDimension:"), w, h);
+        id item = MSG(id, id, SEL, id)((id)objc_getClass("NSCollectionLayoutItem"),
+                      sel_registerName("itemWithLayoutSize:"), size);
+        id items = MSG(id, id, SEL, id)((id)objc_getClass("NSArray"), sel_registerName("arrayWithObject:"), item);
+        group = MSG(id, id, SEL, id, id)((id)objc_getClass("NSCollectionLayoutGroup"),
+                      sel_registerName("horizontalGroupWithLayoutSize:subitems:"), size, items);
+        flog("news banner section collapsed");
+    }
+    return g_sectionWithGroup(self, cmd, group);
+}
+
+static void init_news_banner(void) {
+    if (is_off("NewsBannerGap")) return;
+    Class c = objc_getClass("NSCollectionLayoutSection");
+    SEL sel = sel_registerName("sectionWithGroup:");
+    Method m = c ? class_getInstanceMethod(object_getClass((id)c), sel) : 0;
+    if (!m) { flog("MISSING NewsBannerGap"); return; }
+    g_sectionWithGroup = (id (*)(id, SEL, id))method_getImplementation(m);
+    class_replaceMethod(object_getClass((id)c), sel, (IMP)h_sectionWithGroup, method_getTypeEncoding(m));
+}
+
+// ---------------------------------------------------------------------------
 // Optional: hide the "trending communities" feed on the open chat tab.
 // Row heights and data stay as they are (zero heights made the posts overlap and
 // load without end). The feed's cells are hidden and the scroll range is cut off
@@ -529,4 +572,5 @@ static void install_adblock(void) {
     flog(msg);
     init_collapse();
     init_adcells();
+    init_news_banner();
 }
