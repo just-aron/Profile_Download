@@ -2575,26 +2575,28 @@ static void ktp_beginPopToRootTransition(UINavigationController *nav, BOOL anima
 
 #pragma mark - Entry Point
 
-// Whether a page-sized list on screen is scrolled away from its top.
-static BOOL ktp_hasScrolledList(UIView *view, UIWindow *window) {
-    if (view.hidden || view.alpha < 0.05) return NO;
+// Scroll any visible page-sized list away from its top back to the top.
+static BOOL ktp_scrollVisibleListToTop(UIView *view, UIWindow *window) {
+    if (!view || !window || view.hidden || view.alpha < 0.05) return NO;
     if ([view isKindOfClass:[UIScrollView class]]) {
         UIScrollView *scroll = (UIScrollView *)view;
         CGRect onScreen = CGRectIntersection([scroll convertRect:scroll.bounds toView:window], window.bounds);
+        CGFloat topY = -scroll.adjustedContentInset.top;
         if (onScreen.size.width >= window.bounds.size.width * 0.8 &&
             onScreen.size.height >= window.bounds.size.height * 0.5 &&
-            scroll.contentOffset.y + scroll.adjustedContentInset.top > 1.0) {
+            scroll.contentOffset.y > topY + 1.0) {
+            [scroll setContentOffset:CGPointMake(scroll.contentOffset.x, topY) animated:YES];
             return YES;
         }
     }
     for (UIView *sub in view.subviews) {
-        if (ktp_hasScrolledList(sub, window)) return YES;
+        if (ktp_scrollVisibleListToTop(sub, window)) return YES;
     }
     return NO;
 }
 
-// Tapping the already selected 친구 / 오픈채팅 tab scrolls to the top, or, when
-// already there, switches to 소식 / 숏폼. Swallow only the switching tap.
+// Tapping the already selected 친구 / 오픈채팅 tab scrolls to the top ourselves
+// and never forwards to KakaoTalk, so scrolling/bouncing can never trigger 소식 / 숏폼.
 // The original tab order is 0 = 친구, 2 = 오픈채팅.
 static void ktp_blockSubTabToggle(void) {
     Class cls = NSClassFromString(@"KakaoTalk.MainTabBarView");
@@ -2606,7 +2608,10 @@ static void ktp_blockSubTabToggle(void) {
         if ([KTPSettings shared].blockSubTabs && button.isSelected &&
             [button.superview isKindOfClass:[UIStackView class]]) {
             NSUInteger index = [((UIStackView *)button.superview).arrangedSubviews indexOfObject:button];
-            if ((index == 0 || index == 2) && !ktp_hasScrolledList(button.window, button.window)) return;
+            if (index == 0 || index == 2) {
+                ktp_scrollVisibleListToTop(button.window, button.window);
+                return;
+            }
         }
         ((void (*)(id, SEL, UIControl *))orig)(barView, sel, button);
     });
