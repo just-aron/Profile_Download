@@ -90,6 +90,18 @@ static int is_off(const char *key) {
 
 static int g_blocked_logged = 0;
 
+// Short status kept in NSUserDefaults so the view dump can show which build of
+// this file is running and whether the hard-to-see hooks fired.
+static int g_news_ready, g_news_hits, g_more_fails;
+static void save_status(void) {
+    char t[80];
+    snprintf(t, sizeof t, "b3 news=%d/%d more=%d", g_news_ready, g_news_hits, g_more_fails);
+    id str = MSG(id, id, SEL, const char *)((id)objc_getClass("NSString"), sel_registerName("stringWithUTF8String:"), t);
+    id key = MSG(id, id, SEL, const char *)((id)objc_getClass("NSString"), sel_registerName("stringWithUTF8String:"), "ktp_ad_status");
+    id ud = MSG(id, id, SEL)((id)objc_getClass("NSUserDefaults"), sel_registerName("standardUserDefaults"));
+    MSG(void, id, SEL, id, id)(ud, sel_registerName("setObject:forKey:"), str, key);
+}
+
 // Every hooked callback has the shape  -(void)callback:(id)arg
 static void blocked(id self, SEL cmd, id arg) {
     (void)arg;
@@ -99,6 +111,18 @@ static void blocked(id self, SEL cmd, id arg) {
         snprintf(msg, sizeof msg, "blocked %s %s", object_getClassName(self), sel_getName(cmd));
         flog(msg);
     }
+}
+
+// More tab: swallowing the callback leaves the reserved space. Tell the app the
+// load failed instead, so it publishes "no ad" itself.
+static void blocked_as_failure(id self, SEL cmd, id arg) {
+    blocked(self, cmd, arg);
+    id domain = MSG(id, id, SEL, const char *)((id)objc_getClass("NSString"), sel_registerName("stringWithUTF8String:"), "KTPAdBlock");
+    id err = MSG(id, id, SEL, id, long, id)((id)objc_getClass("NSError"),
+                 sel_registerName("errorWithDomain:code:userInfo:"), domain, -1, (id)0);
+    g_more_fails++;
+    save_status();
+    MSG(void, id, SEL, id, id)(self, sel_registerName("nativeAdLoaderDidFailToReceiveAd:error:"), arg, err);
 }
 
 struct hook { const char *key; const char *cls; const char *sel; };
@@ -428,6 +452,8 @@ static id h_sectionWithGroup(id self, SEL cmd, id group) {
         group = MSG(id, id, SEL, id, id)((id)objc_getClass("NSCollectionLayoutGroup"),
                       sel_registerName("horizontalGroupWithLayoutSize:subitems:"), size, items);
         flog("news banner section collapsed");
+        g_news_hits++;
+        save_status();
     }
     return g_sectionWithGroup(self, cmd, group);
 }
@@ -440,6 +466,7 @@ static void init_news_banner(void) {
     if (!m) { flog("MISSING NewsBannerGap"); return; }
     g_sectionWithGroup = (id (*)(id, SEL, id))method_getImplementation(m);
     class_replaceMethod(object_getClass((id)c), sel, (IMP)h_sectionWithGroup, method_getTypeEncoding(m));
+    g_news_ready = 1;
 }
 
 // ---------------------------------------------------------------------------
@@ -564,7 +591,11 @@ static void install_adblock(void) {
             flog(msg);
             continue;
         }
-        class_replaceMethod(c, s, (IMP)blocked, method_getTypeEncoding(m));
+        IMP with = (IMP)blocked;
+        if (strstr(h->key, "MoreTab") &&
+            class_getInstanceMethod(c, sel_registerName("nativeAdLoaderDidFailToReceiveAd:error:")))
+            with = (IMP)blocked_as_failure;
+        class_replaceMethod(c, s, with, method_getTypeEncoding(m));
         ok++;
     }
     char msg[200];
@@ -573,4 +604,5 @@ static void install_adblock(void) {
     init_collapse();
     init_adcells();
     init_news_banner();
+    save_status();
 }
