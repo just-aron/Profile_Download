@@ -278,7 +278,7 @@ static id h_preferredAttrs(id self, SEL cmd, id attrs) {
     id r = o ? ((id (*)(id, SEL, id))o)(self, cmd, attrs) : attrs;
     if (r) {
         Rc f = MSG(Rc, id, SEL)(r, s_frame);
-        f.h = 0;
+        f.h = 0.1; // not 0: a zero size can be ignored by self-sizing layouts
         MSG(void, id, SEL, Rc)(r, s_setFrame, f);
     }
     return r;
@@ -379,6 +379,7 @@ static id h_adFit(id self, SEL cmd, id attrs) {
             if (adcells[i].axis == 'W') f.w = 0.1; else f.h = 0.1;
             MSG(void, id, SEL, Rc)(out, s_setFrame, f);
             MSG(void, id, SEL, char)(out, s_setHidden, 1);
+            MSG(void, id, SEL, char)(self, s_setClips, 1); // or the ad still draws over its neighbours
             return out;
         }
     return attrs;
