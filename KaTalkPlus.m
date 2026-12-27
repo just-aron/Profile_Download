@@ -898,6 +898,7 @@ typedef NS_ENUM(NSInteger, KTPSettingsPage) {
     [super viewDidLoad];
     self.title = @"KaTalkPlus 설정";
     self.cacheSizeText = @"계산 중...";
+    self.tableView.estimatedRowHeight = 52.0;
     self.navigationItem.rightBarButtonItem =
         [[UIBarButtonItem alloc] initWithTitle:@"완료"
                                          style:UIBarButtonItemStyleDone
@@ -922,7 +923,7 @@ typedef NS_ENUM(NSInteger, KTPSettingsPage) {
 }
 
 - (NSInteger)numberOfSectionsInTableView:(UITableView *)tableView {
-    return 3;
+    return 4;
 }
 
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
@@ -934,6 +935,7 @@ typedef NS_ENUM(NSInteger, KTPSettingsPage) {
 - (NSString *)tableView:(UITableView *)tableView titleForHeaderInSection:(NSInteger)section {
     if (section == 1) return @"관리";
     if (section == 2) return @"초기화";
+    if (section == 3) return @"주의사항";
     return nil;
 }
 
@@ -946,6 +948,7 @@ typedef NS_ENUM(NSInteger, KTPSettingsPage) {
 }
 
 - (CGFloat)tableView:(UITableView *)tableView heightForRowAtIndexPath:(NSIndexPath *)indexPath {
+    if (indexPath.section == 3) return UITableViewAutomaticDimension;
     return (indexPath.section == 0) ? 52.0 : 48.0;
 }
 
@@ -1002,15 +1005,29 @@ typedef NS_ENUM(NSInteger, KTPSettingsPage) {
         return cell;
     }
 
-    UITableViewCell *resetCell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
-    resetCell.textLabel.text = @"기본값으로 초기화";
-    resetCell.textLabel.textAlignment = NSTextAlignmentCenter;
-    if (@available(iOS 13.0, *)) {
-        resetCell.textLabel.textColor = [UIColor systemRedColor];
-    } else {
-        resetCell.textLabel.textColor = [UIColor redColor];
+    if (indexPath.section == 2) {
+        UITableViewCell *resetCell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
+        resetCell.textLabel.text = @"기본값으로 초기화";
+        resetCell.textLabel.textAlignment = NSTextAlignmentCenter;
+        if (@available(iOS 13.0, *)) {
+            resetCell.textLabel.textColor = [UIColor systemRedColor];
+        } else {
+            resetCell.textLabel.textColor = [UIColor redColor];
+        }
+        return resetCell;
     }
-    return resetCell;
+
+    UITableViewCell *warnCell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
+    warnCell.selectionStyle = UITableViewCellSelectionStyleNone;
+    warnCell.textLabel.numberOfLines = 0;
+    warnCell.textLabel.font = [UIFont systemFontOfSize:13 weight:UIFontWeightRegular];
+    if (@available(iOS 13.0, *)) {
+        warnCell.textLabel.textColor = [UIColor secondaryLabelColor];
+    } else {
+        warnCell.textLabel.textColor = [UIColor darkGrayColor];
+    }
+    warnCell.textLabel.text = @"• 본 트윅은 비공식 변조(재서명) 환경에서 동작하므로 100% 안전을 보장할 수 없습니다.\n• UI·미디어 편의 기능은 로컬에서만 동작하지만, 입력 중 숨기기·삭제된 메시지 보기 등 내부 훅 기능이나 멀티카톡(번들 ID 변경)은 추후 앱 무결성 검사 강화 시 제재 대상이 될 수 있습니다.\n• 카톡 대규모 업데이트 직후에는 동향을 확인한 뒤 적용하고, 불안한 경우 보조 계정에서 먼저 테스트하거나 민감한 기능을 꺼두고 사용하세요.";
+    return warnCell;
 }
 
 - (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
