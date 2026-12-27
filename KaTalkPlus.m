@@ -890,36 +890,61 @@ typedef NS_ENUM(NSInteger, KTPSettingsPage) {
     return (indexPath.section == 0) ? 52.0 : 48.0;
 }
 
-- (UITableViewCell *)makeMenuCellWithTitle:(NSString *)title symbol:(NSString *)symbolName color:(UIColor *)tintColor {
+static UIImage *ktp_settingsBadgeIcon(NSString *symbolName, UIColor *bgColor, UIColor *fgColor) {
+    CGSize size = CGSizeMake(30.0, 30.0);
+    UIGraphicsImageRenderer *renderer = [[UIGraphicsImageRenderer alloc] initWithSize:size];
+    UIImage *img = [renderer imageWithActions:^(UIGraphicsImageRendererContext *ctx) {
+        CGRect rect = CGRectInset(CGRectMake(0.0, 0.0, size.width, size.height), 0.25, 0.25);
+        UIBezierPath *path = [UIBezierPath bezierPathWithRoundedRect:rect cornerRadius:8.0];
+        [bgColor setFill];
+        [path fill];
+        [[UIColor colorWithWhite:1.0 alpha:0.12] setStroke];
+        path.lineWidth = 0.5;
+        [path stroke];
+
+        if (@available(iOS 13.0, *)) {
+            UIImageSymbolConfiguration *cfg =
+                [UIImageSymbolConfiguration configurationWithPointSize:15.0 weight:UIImageSymbolWeightSemibold];
+            UIImage *sym = [UIImage systemImageNamed:symbolName withConfiguration:cfg];
+            if (sym) {
+                sym = [sym imageWithTintColor:fgColor renderingMode:UIImageRenderingModeAlwaysOriginal];
+                CGFloat maxSide = 18.0;
+                CGFloat scale = MIN(maxSide / MAX(sym.size.width, 1.0), maxSide / MAX(sym.size.height, 1.0));
+                CGSize drawSize = CGSizeMake(sym.size.width * scale, sym.size.height * scale);
+                CGRect drawRect = CGRectMake((size.width - drawSize.width) / 2.0,
+                                             (size.height - drawSize.height) / 2.0,
+                                             drawSize.width,
+                                             drawSize.height);
+                [sym drawInRect:drawRect];
+            }
+        }
+    }];
+    return [img imageWithRenderingMode:UIImageRenderingModeAlwaysOriginal];
+}
+
+- (UITableViewCell *)makeMenuCellWithTitle:(NSString *)title symbol:(NSString *)symbolName bgColor:(UIColor *)bgColor fgColor:(UIColor *)fgColor {
     UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
     cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
     cell.textLabel.text = title;
     cell.textLabel.font = [UIFont systemFontOfSize:16 weight:UIFontWeightRegular];
-    if (@available(iOS 13.0, *)) {
-        UIImage *img = [UIImage systemImageNamed:symbolName];
-        if (img) {
-            cell.imageView.image = img;
-            cell.imageView.tintColor = tintColor;
-        }
-    }
+    cell.imageView.image = ktp_settingsBadgeIcon(symbolName, bgColor, fgColor);
     return cell;
 }
 
 - (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)indexPath {
+    UIColor *kakaoYellow = [UIColor colorWithRed:0xFE / 255.0 green:0xE5 / 255.0 blue:0.0 alpha:1.0];
+    UIColor *kakaoGold   = [UIColor colorWithRed:0xF5 / 255.0 green:0xB8 / 255.0 blue:0.0 alpha:1.0];
+    UIColor *kakaoDark   = [UIColor colorWithRed:0x19 / 255.0 green:0x19 / 255.0 blue:0x19 / 255.0 alpha:1.0];
+    UIColor *kakaoBrown  = [UIColor colorWithRed:0x3C / 255.0 green:0x1E / 255.0 blue:0x1E / 255.0 alpha:1.0];
+    UIColor *kakaoSlate  = [UIColor colorWithRed:0x2C / 255.0 green:0x2C / 255.0 blue:0x2E / 255.0 alpha:1.0];
+    UIColor *kakaoGray   = [UIColor colorWithRed:0x5C / 255.0 green:0x5C / 255.0 blue:0x60 / 255.0 alpha:1.0];
+
     if (indexPath.section == 0) {
-        if (@available(iOS 13.0, *)) {
-            switch (indexPath.row) {
-                case 0: return [self makeMenuCellWithTitle:@"다운로드" symbol:@"arrow.down.circle.fill" color:[UIColor systemBlueColor]];
-                case 1: return [self makeMenuCellWithTitle:@"탭 바" symbol:@"dock.rectangle" color:[UIColor systemIndigoColor]];
-                case 2: return [self makeMenuCellWithTitle:@"채팅" symbol:@"bubble.left.and.bubble.right.fill" color:[UIColor systemGreenColor]];
-                default: return [self makeMenuCellWithTitle:@"홈 및 피드" symbol:@"sparkles" color:[UIColor systemOrangeColor]];
-            }
-        }
         switch (indexPath.row) {
-            case 0: return [self makeMenuCellWithTitle:@"다운로드" symbol:@"arrow.down.circle.fill" color:[UIColor blueColor]];
-            case 1: return [self makeMenuCellWithTitle:@"탭 바" symbol:@"dock.rectangle" color:[UIColor purpleColor]];
-            case 2: return [self makeMenuCellWithTitle:@"채팅" symbol:@"bubble.left.and.bubble.right.fill" color:[UIColor greenColor]];
-            default: return [self makeMenuCellWithTitle:@"홈 및 피드" symbol:@"sparkles" color:[UIColor orangeColor]];
+            case 0: return [self makeMenuCellWithTitle:@"다운로드" symbol:@"arrow.down.to.line" bgColor:kakaoSlate fgColor:kakaoYellow];
+            case 1: return [self makeMenuCellWithTitle:@"탭 바" symbol:@"dock.rectangle" bgColor:kakaoBrown fgColor:kakaoYellow];
+            case 2: return [self makeMenuCellWithTitle:@"채팅" symbol:@"message.fill" bgColor:kakaoYellow fgColor:kakaoDark];
+            default: return [self makeMenuCellWithTitle:@"홈 및 피드" symbol:@"house.fill" bgColor:kakaoGold fgColor:kakaoDark];
         }
     }
 
@@ -929,16 +954,24 @@ typedef NS_ENUM(NSInteger, KTPSettingsPage) {
             cell.textLabel.text = @"임시 캐시 정리";
             cell.textLabel.font = [UIFont systemFontOfSize:15 weight:UIFontWeightRegular];
             cell.detailTextLabel.text = self.cacheSizeText ?: @"계산 중...";
+            cell.imageView.image = ktp_settingsBadgeIcon(@"trash.fill", kakaoGray, [UIColor whiteColor]);
             cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
             return cell;
         }
         UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
-        cell.textLabel.text = (indexPath.row == 1) ? @"설정 백업 (파일로 저장)" : @"설정 불러오기 (파일 선택)";
-        cell.textLabel.font = [UIFont systemFontOfSize:15 weight:UIFontWeightRegular];
-        if (@available(iOS 13.0, *)) {
-            cell.textLabel.textColor = [UIColor systemBlueColor];
+        if (indexPath.row == 1) {
+            cell.textLabel.text = @"설정 백업 (파일로 저장)";
+            cell.imageView.image = ktp_settingsBadgeIcon(@"square.and.arrow.up.fill", kakaoBrown, kakaoYellow);
         } else {
-            cell.textLabel.textColor = [UIColor blueColor];
+            cell.textLabel.text = @"설정 불러오기 (파일 선택)";
+            cell.imageView.image = ktp_settingsBadgeIcon(@"folder.fill", kakaoBrown, kakaoYellow);
+        }
+        cell.textLabel.font = [UIFont systemFontOfSize:15 weight:UIFontWeightRegular];
+        cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
+        if (@available(iOS 13.0, *)) {
+            cell.textLabel.textColor = [UIColor labelColor];
+        } else {
+            cell.textLabel.textColor = [UIColor darkTextColor];
         }
         return cell;
     }
