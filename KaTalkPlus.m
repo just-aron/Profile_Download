@@ -4668,58 +4668,60 @@ __attribute__((constructor))
 static void ktp_init(void) {
     static dispatch_once_t onceToken;
     dispatch_once(&onceToken, ^{
-        Class tbCls = [UITabBar class];
-        ktp_swizzle(tbCls, @selector(layoutSubviews), @selector(ktp_layoutSubviews));
-        ktp_swizzle(tbCls, @selector(didMoveToWindow), @selector(ktp_didMoveToWindow));
-        Class navCls = [UINavigationController class];
-        ktp_swizzle(navCls, @selector(pushViewController:animated:), @selector(ktp_pushViewController:animated:));
-        ktp_swizzle(navCls, @selector(popViewControllerAnimated:), @selector(ktp_popViewControllerAnimated:));
-        ktp_swizzle(navCls, @selector(popToRootViewControllerAnimated:), @selector(ktp_popToRootViewControllerAnimated:));
-        ktp_swizzle(navCls, @selector(popToViewController:animated:), @selector(ktp_popToViewController:animated:));
-        Class phMgrCls = [PHImageManager class];
-        ktp_swizzle(phMgrCls,
-                    @selector(requestImageDataAndOrientationForAsset:options:resultHandler:),
-                    @selector(ktp_requestImageDataAndOrientationForAsset:options:resultHandler:));
+        dispatch_async(dispatch_get_main_queue(), ^{
+            Class tbCls = [UITabBar class];
+            ktp_swizzle(tbCls, @selector(layoutSubviews), @selector(ktp_layoutSubviews));
+            ktp_swizzle(tbCls, @selector(didMoveToWindow), @selector(ktp_didMoveToWindow));
+            Class navCls = [UINavigationController class];
+            ktp_swizzle(navCls, @selector(pushViewController:animated:), @selector(ktp_pushViewController:animated:));
+            ktp_swizzle(navCls, @selector(popViewControllerAnimated:), @selector(ktp_popViewControllerAnimated:));
+            ktp_swizzle(navCls, @selector(popToRootViewControllerAnimated:), @selector(ktp_popToRootViewControllerAnimated:));
+            ktp_swizzle(navCls, @selector(popToViewController:animated:), @selector(ktp_popToViewController:animated:));
+            Class phMgrCls = [PHImageManager class];
+            ktp_swizzle(phMgrCls,
+                        @selector(requestImageDataAndOrientationForAsset:options:resultHandler:),
+                        @selector(ktp_requestImageDataAndOrientationForAsset:options:resultHandler:));
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wdeprecated-declarations"
-        ktp_swizzle(phMgrCls,
-                    @selector(requestImageDataForAsset:options:resultHandler:),
-                    @selector(ktp_requestImageDataForAsset:options:resultHandler:));
+            ktp_swizzle(phMgrCls,
+                        @selector(requestImageDataForAsset:options:resultHandler:),
+                        @selector(ktp_requestImageDataForAsset:options:resultHandler:));
 #pragma clang diagnostic pop
-        ktp_swizzle([PHAssetResourceManager class],
-                    @selector(writeDataForAssetResource:toFile:options:completionHandler:),
-                    @selector(ktp_writeDataForAssetResource:toFile:options:completionHandler:));
-        ktp_swizzle([AVAssetExportSession class],
-                    @selector(exportAsynchronouslyWithCompletionHandler:),
-                    @selector(ktp_exportAsynchronouslyWithCompletionHandler:));
-        ktp_swizzle([SFSafariViewController class],
-                    @selector(initWithURL:configuration:),
-                    @selector(ktp_initWithURL:configuration:));
-        ktp_swizzle([UIWindow class],
-                    @selector(sendEvent:),
-                    @selector(ktp_sendEvent:));
-        ktp_swizzle([UIViewController class],
-                    @selector(presentViewController:animated:completion:),
-                    @selector(ktp_presentViewController:animated:completion:));
-        ktp_swizzle([WKWebView class],
-                    @selector(loadRequest:),
-                    @selector(ktp_loadRequest:));
-        ktp_swizzle([UIApplication class],
-                    @selector(sendAction:to:from:forEvent:),
-                    @selector(ktp_sendAction:to:from:forEvent:));
-        ktp_swizzle([CXCallController class],
-                    @selector(requestTransaction:completion:),
-                    @selector(ktp_requestTransaction:completion:));
-        ktp_swizzle([UITableView class],
-                    @selector(didMoveToWindow),
-                    @selector(ktp_kb_didMoveToWindow));
-        Class avCls = [AVPlayer class];
-        ktp_swizzle(avCls, @selector(play), @selector(ktp_play));
-        ktp_swizzle(avCls, @selector(playImmediatelyAtRate:), @selector(ktp_playImmediatelyAtRate:));
-        ktp_swizzle(avCls, @selector(setRate:), @selector(ktp_setRate:));
-        ktp_swizzle([AVPlayerLayer class], @selector(setPlayer:), @selector(ktp_setPlayer:));
-        ktp_blockSubTabToggle();
-        ktp_installAutoExpandOpenChats();
-        [[KTPMediaSaver shared] start];
+            ktp_swizzle([PHAssetResourceManager class],
+                        @selector(writeDataForAssetResource:toFile:options:completionHandler:),
+                        @selector(ktp_writeDataForAssetResource:toFile:options:completionHandler:));
+            ktp_swizzle([AVAssetExportSession class],
+                        @selector(exportAsynchronouslyWithCompletionHandler:),
+                        @selector(ktp_exportAsynchronouslyWithCompletionHandler:));
+            ktp_swizzle([SFSafariViewController class],
+                        @selector(initWithURL:configuration:),
+                        @selector(ktp_initWithURL:configuration:));
+            ktp_swizzle([UIWindow class],
+                        @selector(sendEvent:),
+                        @selector(ktp_sendEvent:));
+            ktp_swizzle([UIViewController class],
+                        @selector(presentViewController:animated:completion:),
+                        @selector(ktp_presentViewController:animated:completion:));
+            ktp_swizzle([WKWebView class],
+                        @selector(loadRequest:),
+                        @selector(ktp_loadRequest:));
+            ktp_swizzle([UIApplication class],
+                        @selector(sendAction:to:from:forEvent:),
+                        @selector(ktp_sendAction:to:from:forEvent:));
+            ktp_swizzle([CXCallController class],
+                        @selector(requestTransaction:completion:),
+                        @selector(ktp_requestTransaction:completion:));
+            ktp_swizzle([UITableView class],
+                        @selector(didMoveToWindow),
+                        @selector(ktp_kb_didMoveToWindow));
+            Class avCls = [AVPlayer class];
+            ktp_swizzle(avCls, @selector(play), @selector(ktp_play));
+            ktp_swizzle(avCls, @selector(playImmediatelyAtRate:), @selector(ktp_playImmediatelyAtRate:));
+            ktp_swizzle(avCls, @selector(setRate:), @selector(ktp_setRate:));
+            ktp_swizzle([AVPlayerLayer class], @selector(setPlayer:), @selector(ktp_setPlayer:));
+            ktp_blockSubTabToggle();
+            ktp_installAutoExpandOpenChats();
+            [[KTPMediaSaver shared] start];
+        });
     });
 }
