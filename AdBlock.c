@@ -436,6 +436,7 @@ static void init_adcells(void) {
 // makes is also noted (caller offset, a=absolute/o=other, height) for the dump.
 // ---------------------------------------------------------------------------
 static id (*g_sectionWithGroup)(id, SEL, id);
+#define REBUILD_NEWS_BANNER 0
 
 static void note_section(unsigned long off, char kind, int height) {
     char one[40];
@@ -458,7 +459,9 @@ static id h_sectionWithGroup(id self, SEL cmd, id group) {
         double height = MSG(double, id, SEL)(dim, sel_registerName("dimension"));
         int absolute = MSG(char, id, SEL)(dim, sel_registerName("isAbsolute")) != 0;
         note_section(off, absolute ? 'a' : 'o', (int)(height + 0.5));
-        if (absolute && height > 99.5 && height < 100.5) {
+        // TEST BUILD: rebuilding is off, to see whether it causes the freeze when
+        // a profile in the "updated profiles" row is tapped. Sections are still noted.
+        if (REBUILD_NEWS_BANNER && absolute && height > 99.5 && height < 100.5) {
             id dims = (id)objc_getClass("NSCollectionLayoutDimension");
             id w = MSG(id, id, SEL, double)(dims, sel_registerName("fractionalWidthDimension:"), 1.0);
             id h = MSG(id, id, SEL, double)(dims, sel_registerName("absoluteDimension:"), 0.1);
