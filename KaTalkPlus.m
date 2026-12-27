@@ -4,6 +4,8 @@
 #import <QuartzCore/QuartzCore.h>
 #import <AVFoundation/AVFoundation.h>
 #import <CoreMedia/CoreMedia.h>
+#import <ImageIO/ImageIO.h>
+#import <Photos/Photos.h>
 #import <objc/runtime.h>
 #import <objc/message.h>
 
@@ -26,6 +28,8 @@ static NSString * const kKTPKeyBlockSubTabs = @"ktp_block_subtabs";
 static NSString * const kKTPKeyHideTyping = @"ktp_hide_typing";        // also read by HideTyping.c
 extern int ktp_typing_hooked, ktp_typing_blocked;                        // HideTyping.c
 static NSString * const kKTPKeyHideCommunity = @"ktp_hide_community";  // also read by AdBlock.c
+static NSString * const kKTPKeyStripMetadata = @"ktp_strip_metadata";
+static NSString * const kKTPKeyExpandOpenChats = @"ktp_expand_openchats";
 
 static const void *kKTPWindowInstalledKey = &kKTPWindowInstalledKey;
 static const void *kKTPBarShadowViewKey = &kKTPBarShadowViewKey;
@@ -101,6 +105,8 @@ static NSArray<UIWindow *> *ktp_allWindows(void) {
 @property (nonatomic, assign) BOOL blockSubTabs;
 @property (nonatomic, assign) BOOL hideTyping;
 @property (nonatomic, assign) BOOL hideCommunity;
+@property (nonatomic, assign) BOOL stripMetadata;
+@property (nonatomic, assign) BOOL expandOpenChats;
 + (instancetype)shared;
 - (BOOL)isTabVisibleAtIndex:(NSInteger)idx;
 - (void)resetDefaults;
@@ -137,6 +143,8 @@ static NSArray<UIWindow *> *ktp_allWindows(void) {
             kKTPKeyKeepDeleted: @YES,
             kKTPKeyBlockSubTabs: @YES,
             kKTPKeyHideTyping: @YES,
+            kKTPKeyStripMetadata: @YES,
+            kKTPKeyExpandOpenChats: @YES,
         }];
     }
     return self;
@@ -278,6 +286,22 @@ static NSArray<UIWindow *> *ktp_allWindows(void) {
     [self postChange];
 }
 
+- (BOOL)stripMetadata {
+    return [[NSUserDefaults standardUserDefaults] boolForKey:kKTPKeyStripMetadata];
+}
+- (void)setStripMetadata:(BOOL)val {
+    [[NSUserDefaults standardUserDefaults] setBool:val forKey:kKTPKeyStripMetadata];
+    [[NSUserDefaults standardUserDefaults] synchronize];
+}
+
+- (BOOL)expandOpenChats {
+    return [[NSUserDefaults standardUserDefaults] boolForKey:kKTPKeyExpandOpenChats];
+}
+- (void)setExpandOpenChats:(BOOL)val {
+    [[NSUserDefaults standardUserDefaults] setBool:val forKey:kKTPKeyExpandOpenChats];
+    [[NSUserDefaults standardUserDefaults] synchronize];
+}
+
 - (BOOL)isTabVisibleAtIndex:(NSInteger)idx {
     switch (idx) {
         case 0: return YES;
@@ -307,6 +331,8 @@ static NSArray<UIWindow *> *ktp_allWindows(void) {
     [ud setBool:YES forKey:kKTPKeyKeepDeleted];
     [ud setBool:YES forKey:kKTPKeyBlockSubTabs];
     [ud setBool:YES forKey:kKTPKeyHideTyping];
+    [ud setBool:YES forKey:kKTPKeyStripMetadata];
+    [ud setBool:YES forKey:kKTPKeyExpandOpenChats];
     [self postChange];
 }
 
@@ -370,9 +396,9 @@ typedef NS_ENUM(NSInteger, KTPSettingsPage) {
         case KTPSettingsPageTabBar:
             return (section == 0) ? 1 : 6;
         case KTPSettingsPageChat:
-            return 2;
+            return 3;
         case KTPSettingsPageHomeFeed:
-            return 2;
+            return 3;
     }
     return 0;
 }
@@ -401,12 +427,12 @@ typedef NS_ENUM(NSInteger, KTPSettingsPage) {
             }
             return nil;
         case KTPSettingsPageChat: {
-            NSString *text = @"'삭제된 메시지 보기'는 모두에게서 삭제된 메시지(내가 삭제한 것 포함)를 남겨 둡니다. 변경 후 앱을 완전히 종료했다가 다시 실행해야 적용됩니다.";
+            NSString *text = @"'삭제된 메시지 보기'는 모두에게서 삭제된 메시지(내가 삭제한 것 포함)를 남겨 둡니다. '위치/메타데이터 제거'는 바로 적용되며, 나머지 옵션은 앱을 완전히 종료했다가 다시 실행해야 적용됩니다.";
             return [text stringByAppendingFormat:@"\n입력 중 숨기기: %@ (막은 입력 신호 %d회)",
                     ktp_typing_hooked ? @"적용됨" : @"적용 안 됨", ktp_typing_blocked];
         }
         case KTPSettingsPageHomeFeed:
-            return @"광고 배너와 오픈채팅 탭의 커뮤니티 영역을 숨깁니다. 변경 후 앱을 완전히 종료했다가 다시 실행해야 적용됩니다.";
+            return @"광고 배너와 오픈채팅 탭의 커뮤니티 영역을 숨깁니다. '오픈채팅 목록 자동 펼치기'는 바로 적용되며, 나머지는 앱을 완전히 종료했다가 다시 실행해야 적용됩니다.";
     }
     return nil;
 }
@@ -462,13 +488,19 @@ typedef NS_ENUM(NSInteger, KTPSettingsPage) {
         if (indexPath.row == 0) {
             return [self makeSwitchCellWithTitle:@"삭제된 메시지 보기" on:s.keepDeleted tag:402];
         }
-        return [self makeSwitchCellWithTitle:@"입력 중 표시 숨기기" on:s.hideTyping tag:403];
+        if (indexPath.row == 1) {
+            return [self makeSwitchCellWithTitle:@"입력 중 표시 숨기기" on:s.hideTyping tag:403];
+        }
+        return [self makeSwitchCellWithTitle:@"전송 시 사진·영상 위치/메타데이터 제거" on:s.stripMetadata tag:404];
     }
 
     if (indexPath.row == 0) {
         return [self makeSwitchCellWithTitle:@"광고 제거" on:s.adBlockEnabled tag:400];
     }
-    return [self makeSwitchCellWithTitle:@"오픈채팅에 뜨는 커뮤니티 숨기기" on:s.hideCommunity tag:401];
+    if (indexPath.row == 1) {
+        return [self makeSwitchCellWithTitle:@"오픈채팅에 뜨는 커뮤니티 숨기기" on:s.hideCommunity tag:401];
+    }
+    return [self makeSwitchCellWithTitle:@"오픈채팅 목록 자동 펼치기" on:s.expandOpenChats tag:405];
 }
 
 - (void)switchChanged:(UISwitch *)sender {
@@ -487,6 +519,8 @@ typedef NS_ENUM(NSInteger, KTPSettingsPage) {
         case 401: s.hideCommunity = sender.isOn; break;
         case 402: s.keepDeleted = sender.isOn; break;
         case 403: s.hideTyping = sender.isOn; break;
+        case 404: s.stripMetadata = sender.isOn; break;
+        case 405: s.expandOpenChats = sender.isOn; break;
         default: break;
     }
 }
@@ -2784,6 +2818,206 @@ static void ktp_blockSubTabToggle(void) {
     method_setImplementation(m, imp);
 }
 
+#pragma mark - Metadata Stripping on Send
+
+static NSData *ktp_stripImageMetadataFromData(NSData *data) {
+    if (!data || data.length == 0) return data;
+    CGImageSourceRef source = CGImageSourceCreateWithData((__bridge CFDataRef)data, NULL);
+    if (!source) return data;
+
+    CFStringRef uti = CGImageSourceGetType(source);
+    if (!uti || CGImageSourceGetCount(source) == 0) {
+        CFRelease(source);
+        return data;
+    }
+
+    NSMutableDictionary *props = [NSMutableDictionary dictionary];
+    CFDictionaryRef origProps = CGImageSourceCopyPropertiesAtIndex(source, 0, NULL);
+    if (origProps) {
+        id orientation = CFDictionaryGetValue(origProps, kCGImagePropertyOrientation);
+        if (orientation) {
+            props[(__bridge NSString *)kCGImagePropertyOrientation] = orientation;
+        }
+        CFRelease(origProps);
+    }
+
+    props[(__bridge NSString *)kCGImagePropertyGPSDictionary] = [NSNull null];
+    props[(__bridge NSString *)kCGImagePropertyExifDictionary] = [NSNull null];
+    props[(__bridge NSString *)kCGImagePropertyExifAuxDictionary] = [NSNull null];
+    props[(__bridge NSString *)kCGImagePropertyTIFFDictionary] = [NSNull null];
+    props[(__bridge NSString *)kCGImagePropertyIPTCDictionary] = [NSNull null];
+    props[@"{MakerApple}"] = [NSNull null];
+
+    NSMutableData *output = [NSMutableData dataWithCapacity:data.length];
+    CGImageDestinationRef dest = CGImageDestinationCreateWithData((__bridge CFMutableDataRef)output, uti, 1, NULL);
+    if (!dest) {
+        CFRelease(source);
+        return data;
+    }
+
+    CGImageDestinationAddImageFromSource(dest, source, 0, (__bridge CFDictionaryRef)props);
+    BOOL ok = CGImageDestinationFinalize(dest);
+    CFRelease(dest);
+    CFRelease(source);
+
+    return (ok && output.length > 0) ? output : data;
+}
+
+static void ktp_stripVideoMetadataAtFileURL(NSURL *fileURL, void (^done)(void)) {
+    if (!fileURL || !fileURL.isFileURL) {
+        if (done) done();
+        return;
+    }
+    AVURLAsset *asset = [AVURLAsset URLAssetWithURL:fileURL options:nil];
+    NSArray<NSString *> *presets = [AVAssetExportSession exportPresetsCompatibleWithAsset:asset];
+    if (![presets containsObject:AVAssetExportPresetPassthrough]) {
+        if (done) done();
+        return;
+    }
+
+    AVAssetExportSession *session = [[AVAssetExportSession alloc] initWithAsset:asset presetName:AVAssetExportPresetPassthrough];
+    if (!session) {
+        if (done) done();
+        return;
+    }
+
+    NSString *ext = fileURL.pathExtension.lowercaseString;
+    AVFileType fileType = ([ext isEqualToString:@"mov"] || [ext isEqualToString:@"qt"]) ? AVFileTypeQuickTimeMovie : AVFileTypeMPEG4;
+    if (![session.supportedFileTypes containsObject:fileType]) {
+        fileType = session.supportedFileTypes.firstObject;
+    }
+    if (!fileType) {
+        if (done) done();
+        return;
+    }
+
+    NSString *tmpPath = [NSTemporaryDirectory() stringByAppendingPathComponent:
+                         [NSString stringWithFormat:@"ktp_clean_%@.%@", [NSUUID UUID].UUIDString, ext.length ? ext : @"mp4"]];
+    NSURL *tmpURL = [NSURL fileURLWithPath:tmpPath];
+    session.outputURL = tmpURL;
+    session.outputFileType = fileType;
+    if (@available(iOS 10.0, *)) {
+        session.metadataItemFilter = [AVMetadataItemFilter metadataItemFilterForSharing];
+    }
+
+    [session exportAsynchronouslyWithCompletionHandler:^{
+        if (session.status == AVAssetExportSessionStatusCompleted) {
+            NSFileManager *fm = [NSFileManager defaultManager];
+            [fm replaceItemAtURL:fileURL
+                   withItemAtURL:tmpURL
+                  backupItemName:nil
+                         options:0
+                resultingItemURL:NULL
+                           error:nil];
+        } else {
+            [[NSFileManager defaultManager] removeItemAtURL:tmpURL error:nil];
+        }
+        if (done) done();
+    }];
+}
+
+@implementation PHImageManager (KaTalkPlusMetadata)
+
+- (PHImageRequestID)ktp_requestImageDataAndOrientationForAsset:(PHAsset *)asset
+                                                       options:(PHImageRequestOptions *)options
+                                                 resultHandler:(void (^)(NSData * _Nullable imageData, NSString * _Nullable dataUTI, CGImagePropertyOrientation orientation, NSDictionary * _Nullable info))resultHandler {
+    if (![KTPSettings shared].stripMetadata || !resultHandler) {
+        return [self ktp_requestImageDataAndOrientationForAsset:asset options:options resultHandler:resultHandler];
+    }
+    return [self ktp_requestImageDataAndOrientationForAsset:asset
+                                                    options:options
+                                              resultHandler:^(NSData *imageData, NSString *dataUTI, CGImagePropertyOrientation orientation, NSDictionary *info) {
+        NSData *clean = ktp_stripImageMetadataFromData(imageData);
+        resultHandler(clean, dataUTI, orientation, info);
+    }];
+}
+
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+- (PHImageRequestID)ktp_requestImageDataForAsset:(PHAsset *)asset
+                                         options:(PHImageRequestOptions *)options
+                                   resultHandler:(void (^)(NSData * _Nullable imageData, NSString * _Nullable dataUTI, UIImageOrientation orientation, NSDictionary * _Nullable info))resultHandler {
+    if (![KTPSettings shared].stripMetadata || !resultHandler) {
+        return [self ktp_requestImageDataForAsset:asset options:options resultHandler:resultHandler];
+    }
+    return [self ktp_requestImageDataForAsset:asset
+                                      options:options
+                                resultHandler:^(NSData *imageData, NSString *dataUTI, UIImageOrientation orientation, NSDictionary *info) {
+        NSData *clean = ktp_stripImageMetadataFromData(imageData);
+        resultHandler(clean, dataUTI, orientation, info);
+    }];
+}
+#pragma clang diagnostic pop
+
+@end
+
+@implementation PHAssetResourceManager (KaTalkPlusMetadata)
+
+- (void)ktp_writeDataForAssetResource:(PHAssetResource *)resource
+                               toFile:(NSURL *)fileURL
+                              options:(PHAssetResourceRequestOptions *)options
+                    completionHandler:(void (^)(NSError * _Nullable error))completionHandler {
+    if (![KTPSettings shared].stripMetadata || !completionHandler) {
+        [self ktp_writeDataForAssetResource:resource toFile:fileURL options:options completionHandler:completionHandler];
+        return;
+    }
+    [self ktp_writeDataForAssetResource:resource
+                                 toFile:fileURL
+                                options:options
+                      completionHandler:^(NSError *error) {
+        if (error || !fileURL || !fileURL.isFileURL) {
+            completionHandler(error);
+            return;
+        }
+        PHAssetResourceType type = resource.type;
+        BOOL isPhoto = (type == PHAssetResourceTypePhoto ||
+                        type == PHAssetResourceTypeFullSizePhoto ||
+                        type == PHAssetResourceTypeAlternatePhoto ||
+                        type == PHAssetResourceTypeAdjustmentBasePhoto);
+        BOOL isVideo = (type == PHAssetResourceTypeVideo ||
+                        type == PHAssetResourceTypeFullSizeVideo ||
+                        type == PHAssetResourceTypePairedVideo ||
+                        type == PHAssetResourceTypeFullSizePairedVideo ||
+                        type == PHAssetResourceTypeAdjustmentBaseVideo);
+        if (isPhoto) {
+            NSData *raw = [NSData dataWithContentsOfURL:fileURL];
+            if (raw.length > 0) {
+                NSData *clean = ktp_stripImageMetadataFromData(raw);
+                if (clean && clean != raw) {
+                    [clean writeToURL:fileURL atomically:YES];
+                }
+            }
+            completionHandler(nil);
+            return;
+        }
+        if (isVideo) {
+            ktp_stripVideoMetadataAtFileURL(fileURL, ^{
+                completionHandler(nil);
+            });
+            return;
+        }
+        completionHandler(nil);
+    }];
+}
+
+@end
+
+@implementation AVAssetExportSession (KaTalkPlusMetadata)
+
+- (void)ktp_exportAsynchronouslyWithCompletionHandler:(void (^)(void))handler {
+    if ([KTPSettings shared].stripMetadata && !self.metadataItemFilter) {
+        NSString *last = self.outputURL.lastPathComponent ?: @"";
+        if (![last hasPrefix:@"ktp_"]) {
+            if (@available(iOS 10.0, *)) {
+                self.metadataItemFilter = [AVMetadataItemFilter metadataItemFilterForSharing];
+            }
+        }
+    }
+    [self ktp_exportAsynchronouslyWithCompletionHandler:handler];
+}
+
+@end
+
 static void ktp_swizzle(Class cls, SEL origSel, SEL swizSel) {
     Method orig = class_getInstanceMethod(cls, origSel);
     Method swiz = class_getInstanceMethod(cls, swizSel);
@@ -2793,6 +3027,102 @@ static void ktp_swizzle(Class cls, SEL origSel, SEL swizSel) {
         class_replaceMethod(cls, swizSel, method_getImplementation(orig), method_getTypeEncoding(orig));
     } else {
         method_exchangeImplementations(orig, swiz);
+    }
+}
+
+#pragma mark - OpenChat Auto-Expand
+
+static BOOL ktp_viewHasMoreText(UIView *view, int depth) {
+    if (!view || view.hidden || view.alpha < 0.05 || depth >= 8) return NO;
+    if ([view isKindOfClass:[UILabel class]]) {
+        NSString *txt = ((UILabel *)view).text;
+        if (txt.length > 0) {
+            if ([txt containsString:@"접기"]) return NO;
+            if ([txt containsString:@"더보기"]) return YES;
+        }
+    }
+    if ([view isKindOfClass:[UIButton class]]) {
+        NSString *title = [((UIButton *)view) titleForState:UIControlStateNormal];
+        if (title.length > 0) {
+            if ([title containsString:@"접기"]) return NO;
+            if ([title containsString:@"더보기"]) return YES;
+        }
+    }
+    for (UIView *sub in view.subviews) {
+        if (ktp_viewHasMoreText(sub, depth + 1)) return YES;
+    }
+    return NO;
+}
+
+static BOOL ktp_fireTapGestureInView(UIView *view) {
+    if (!view) return NO;
+    for (UIGestureRecognizer *gr in view.gestureRecognizers) {
+        if (![gr isKindOfClass:[UITapGestureRecognizer class]]) continue;
+        @try {
+            NSArray *targets = [gr valueForKey:@"_targets"];
+            for (id pair in targets) {
+                Ivar targetIvar = class_getInstanceVariable([pair class], "_target");
+                Ivar actionIvar = class_getInstanceVariable([pair class], "_action");
+                if (!targetIvar || !actionIvar) continue;
+                id target = object_getIvar(pair, targetIvar);
+                SEL action = *(SEL *)((uint8_t *)(__bridge void *)pair + ivar_getOffset(actionIvar));
+                if (!target || !action) continue;
+                if ([target respondsToSelector:action]) {
+                    ((void (*)(id, SEL, id))objc_msgSend)(target, action, gr);
+                    return YES;
+                }
+            }
+        } @catch (NSException *e) {
+            (void)e;
+        }
+    }
+    for (UIView *sub in view.subviews) {
+        if (ktp_fireTapGestureInView(sub)) return YES;
+    }
+    return NO;
+}
+
+static void ktp_installAutoExpandOpenChats(void) {
+    Class cls = NSClassFromString(@"OpenLink.OpenChatsChatListMoreFooterView");
+    if (!cls) {
+        cls = NSClassFromString(@"_TtC8OpenLink31OpenChatsChatListMoreFooterView");
+    }
+    if (!cls) return;
+
+    SEL sel = @selector(layoutSubviews);
+    Method m = class_getInstanceMethod(cls, sel);
+    if (!m) return;
+
+    static CFTimeInterval sLastExpandTime = 0.0;
+    IMP orig = method_getImplementation(m);
+    const char *types = method_getTypeEncoding(m);
+    id block = ^(UIView *selfView) {
+        ((void (*)(id, SEL))orig)(selfView, sel);
+        if (![KTPSettings shared].expandOpenChats) return;
+        if (!selfView.window || selfView.hidden || selfView.alpha < 0.05) return;
+        if (selfView.bounds.size.height <= 15.0) return;
+        if (!ktp_viewHasMoreText(selfView, 0)) return;
+
+        CFTimeInterval now = CACurrentMediaTime();
+        if (now - sLastExpandTime < 0.35) return;
+        sLastExpandTime = now;
+
+        __weak UIView *weakView = selfView;
+        dispatch_async(dispatch_get_main_queue(), ^{
+            UIView *v = weakView;
+            if (!v || !v.window || v.hidden || v.alpha < 0.05) return;
+            if (!ktp_viewHasMoreText(v, 0)) return;
+            UIControl *ctrl = ktp_controlIn(v);
+            if (ctrl) {
+                [ctrl sendActionsForControlEvents:UIControlEventTouchUpInside];
+                return;
+            }
+            ktp_fireTapGestureInView(v);
+        });
+    };
+    IMP newIMP = imp_implementationWithBlock(block);
+    if (!class_addMethod(cls, sel, newIMP, types)) {
+        method_setImplementation(m, newIMP);
     }
 }
 
@@ -2808,7 +3138,24 @@ static void ktp_init(void) {
         ktp_swizzle(navCls, @selector(popViewControllerAnimated:), @selector(ktp_popViewControllerAnimated:));
         ktp_swizzle(navCls, @selector(popToRootViewControllerAnimated:), @selector(ktp_popToRootViewControllerAnimated:));
         ktp_swizzle(navCls, @selector(popToViewController:animated:), @selector(ktp_popToViewController:animated:));
+        Class phMgrCls = [PHImageManager class];
+        ktp_swizzle(phMgrCls,
+                    @selector(requestImageDataAndOrientationForAsset:options:resultHandler:),
+                    @selector(ktp_requestImageDataAndOrientationForAsset:options:resultHandler:));
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+        ktp_swizzle(phMgrCls,
+                    @selector(requestImageDataForAsset:options:resultHandler:),
+                    @selector(ktp_requestImageDataForAsset:options:resultHandler:));
+#pragma clang diagnostic pop
+        ktp_swizzle([PHAssetResourceManager class],
+                    @selector(writeDataForAssetResource:toFile:options:completionHandler:),
+                    @selector(ktp_writeDataForAssetResource:toFile:options:completionHandler:));
+        ktp_swizzle([AVAssetExportSession class],
+                    @selector(exportAsynchronouslyWithCompletionHandler:),
+                    @selector(ktp_exportAsynchronouslyWithCompletionHandler:));
         ktp_blockSubTabToggle();
+        ktp_installAutoExpandOpenChats();
         [[KTPMediaSaver shared] start];
     });
 }
