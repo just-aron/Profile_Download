@@ -1610,8 +1610,13 @@ static BOOL ktp_scrollVisibleListToTop(UIView *view, UIWindow *window);
 // own tab bar. Looks at what is on top at the bar's centre and counts it only if
 // it is stacked above the bar, so content underneath never counts.
 static BOOL ktp_isBarCovered(UIView *barView, UIView *nativeBar) {
+    // A finished full screen presentation takes the screens behind it, the app's
+    // bar included, off the window (or hides them): that is covered too.
     UIWindow *window = barView.window;
-    if (!window) return NO;
+    if (!window) return YES;
+    for (UIView *v = barView; v && v != window; v = v.superview) {
+        if (v.hidden || v.alpha < 0.05) return YES;
+    }
     BOOL wasEnabled = nativeBar.userInteractionEnabled;
     nativeBar.userInteractionEnabled = NO; // look past our own bar
     CGPoint center = CGPointMake(CGRectGetMidX(barView.bounds), CGRectGetMidY(barView.bounds));
