@@ -451,7 +451,7 @@ static void install_adblock(void);
 
 __attribute__((constructor))
 static void ktp_adblock_init(void) {
-    int ads = setting("ktp_adblock_enabled", 1), community = setting("ktp_hide_community", 0);
+    int ads = setting("ktp_adblock_enabled", 0), community = setting("ktp_hide_community", 0);
     char state[80];
     snprintf(state, sizeof state, "settings: adblock=%d hidecommunity=%d", ads, community);
     flog(state);

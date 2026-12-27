@@ -68,7 +68,7 @@ static unsigned long image_size(const char *base) {
 
 __attribute__((constructor))
 static void hide_typing_init(void) {
-    if (!setting("ktp_hide_typing", 1)) return;
+    if (!setting("ktp_hide_typing", 0)) return;
     const char *base = app_image();
     if (!base) return;
 

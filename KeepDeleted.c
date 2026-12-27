@@ -208,7 +208,7 @@ static void dim_deleted(void) {
 
 __attribute__((constructor))
 static void keep_deleted_init(void) {
-    if (!setting("ktp_keep_deleted", 1)) return;
+    if (!setting("ktp_keep_deleted", 0)) return;
     hook_sqlcipher();
     dim_deleted();
 }

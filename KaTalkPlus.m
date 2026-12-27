@@ -146,28 +146,28 @@ static NSArray<UIWindow *> *ktp_allWindows(void) {
     if (self) {
         [[NSUserDefaults standardUserDefaults] registerDefaults:@{
             kKTPKeyPhotoSaverEnabled: @YES,
-            kKTPKeyOneFingerEnabled: @YES,
-            kKTPKeyTwoFingerEnabled: @YES,
-            kKTPKeyVideoEnabled: @YES,
-            kKTPKeyGlassTabBarEnabled: @YES,
+            kKTPKeyOneFingerEnabled: @NO,
+            kKTPKeyTwoFingerEnabled: @NO,
+            kKTPKeyVideoEnabled: @NO,
+            kKTPKeyGlassTabBarEnabled: @NO,
             kKTPKeyGlassMargin: @(14.0),
             kKTPKeyGlassHeight: @(58.0),
             kKTPKeyShowTabChats: @YES,
             kKTPKeyShowTabOpenChats: @YES,
             kKTPKeyShowTabShopping: @YES,
             kKTPKeyShowTabMore: @YES,
-            kKTPKeyAdBlockEnabled: @YES,
+            kKTPKeyAdBlockEnabled: @NO,
             kKTPKeyHideCommunity: @NO,
-            kKTPKeyKeepDeleted: @YES,
-            kKTPKeyBlockSubTabs: @YES,
-            kKTPKeyHideTyping: @YES,
-            kKTPKeyStripMetadata: @YES,
-            kKTPKeyExpandOpenChats: @YES,
-            kKTPKeyOpenLinksInSafari: @YES,
-            kKTPKeyConfirmVoiceCall: @YES,
-            kKTPKeyCleanLinkTracking: @YES,
-            kKTPKeyDismissKeyboardOnScroll: @YES,
-            kKTPKeyMuteVideosByDefault: @YES,
+            kKTPKeyKeepDeleted: @NO,
+            kKTPKeyBlockSubTabs: @NO,
+            kKTPKeyHideTyping: @NO,
+            kKTPKeyStripMetadata: @NO,
+            kKTPKeyExpandOpenChats: @NO,
+            kKTPKeyOpenLinksInSafari: @NO,
+            kKTPKeyConfirmVoiceCall: @NO,
+            kKTPKeyCleanLinkTracking: @NO,
+            kKTPKeyDismissKeyboardOnScroll: @NO,
+            kKTPKeyMuteVideosByDefault: @NO,
             kKTPKeyPlaybackRate: @(1.0f),
         }];
     }
@@ -457,28 +457,28 @@ static NSArray<UIWindow *> *ktp_allWindows(void) {
 - (void)resetDefaults {
     NSUserDefaults *ud = [NSUserDefaults standardUserDefaults];
     [ud setBool:YES forKey:kKTPKeyPhotoSaverEnabled];
-    [ud setBool:YES forKey:kKTPKeyOneFingerEnabled];
-    [ud setBool:YES forKey:kKTPKeyTwoFingerEnabled];
-    [ud setBool:YES forKey:kKTPKeyVideoEnabled];
-    [ud setBool:YES forKey:kKTPKeyGlassTabBarEnabled];
+    [ud setBool:NO forKey:kKTPKeyOneFingerEnabled];
+    [ud setBool:NO forKey:kKTPKeyTwoFingerEnabled];
+    [ud setBool:NO forKey:kKTPKeyVideoEnabled];
+    [ud setBool:NO forKey:kKTPKeyGlassTabBarEnabled];
     [ud setDouble:14.0 forKey:kKTPKeyGlassMargin];
     [ud setDouble:58.0 forKey:kKTPKeyGlassHeight];
     [ud setBool:YES forKey:kKTPKeyShowTabChats];
     [ud setBool:YES forKey:kKTPKeyShowTabOpenChats];
     [ud setBool:YES forKey:kKTPKeyShowTabShopping];
     [ud setBool:YES forKey:kKTPKeyShowTabMore];
-    [ud setBool:YES forKey:kKTPKeyAdBlockEnabled];
+    [ud setBool:NO forKey:kKTPKeyAdBlockEnabled];
     [ud setBool:NO forKey:kKTPKeyHideCommunity];
-    [ud setBool:YES forKey:kKTPKeyKeepDeleted];
-    [ud setBool:YES forKey:kKTPKeyBlockSubTabs];
-    [ud setBool:YES forKey:kKTPKeyHideTyping];
-    [ud setBool:YES forKey:kKTPKeyStripMetadata];
-    [ud setBool:YES forKey:kKTPKeyExpandOpenChats];
-    [ud setBool:YES forKey:kKTPKeyOpenLinksInSafari];
-    [ud setBool:YES forKey:kKTPKeyConfirmVoiceCall];
-    [ud setBool:YES forKey:kKTPKeyCleanLinkTracking];
-    [ud setBool:YES forKey:kKTPKeyDismissKeyboardOnScroll];
-    [ud setBool:YES forKey:kKTPKeyMuteVideosByDefault];
+    [ud setBool:NO forKey:kKTPKeyKeepDeleted];
+    [ud setBool:NO forKey:kKTPKeyBlockSubTabs];
+    [ud setBool:NO forKey:kKTPKeyHideTyping];
+    [ud setBool:NO forKey:kKTPKeyStripMetadata];
+    [ud setBool:NO forKey:kKTPKeyExpandOpenChats];
+    [ud setBool:NO forKey:kKTPKeyOpenLinksInSafari];
+    [ud setBool:NO forKey:kKTPKeyConfirmVoiceCall];
+    [ud setBool:NO forKey:kKTPKeyCleanLinkTracking];
+    [ud setBool:NO forKey:kKTPKeyDismissKeyboardOnScroll];
+    [ud setBool:NO forKey:kKTPKeyMuteVideosByDefault];
     [ud setFloat:1.0f forKey:kKTPKeyPlaybackRate];
     [self postChange];
 }
@@ -835,7 +835,7 @@ typedef NS_ENUM(NSInteger, KTPSettingsPage) {
         return [self makeSwitchCellWithTitle:@"광고 제거" on:s.adBlockEnabled tag:400];
     }
     if (indexPath.row == 1) {
-        return [self makeSwitchCellWithTitle:@"오픈채팅에 뜨는 커뮤니티 숨기기" on:s.hideCommunity tag:401];
+        return [self makeSwitchCellWithTitle:@"오픈채팅 탭에 뜨는 커뮤니티 숨기기" on:s.hideCommunity tag:401];
     }
     return [self makeSwitchCellWithTitle:@"오픈채팅 목록 자동 펼치기" on:s.expandOpenChats tag:405];
 }
