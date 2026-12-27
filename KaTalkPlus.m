@@ -1535,6 +1535,7 @@ static void ktp_applyTabVisibilityToHandle(KTPTabBarHandle *handle) {
 @property (nonatomic, strong) NSTimer *badgeTimer;
 - (void)ktp_sync;
 - (void)ktp_syncBadges;
+- (void)ktp_syncCover;
 @end
 
 static UIControl *ktp_controlIn(UIView *v) {
@@ -1602,6 +1603,29 @@ static NSString *ktp_badgeValueForTabItem(UIView *tabItem) {
 
 static BOOL ktp_scrollVisibleListToTop(UIView *view, UIWindow *window);
 
+// YES when another screen (profile viewer, sheet, ...) is drawn over the app's
+// own tab bar. Looks at what is on top at the bar's centre and counts it only if
+// it is stacked above the bar, so content underneath never counts.
+static BOOL ktp_isBarCovered(UIView *barView, UIView *nativeBar) {
+    UIWindow *window = barView.window;
+    if (!window) return NO;
+    BOOL wasEnabled = nativeBar.userInteractionEnabled;
+    nativeBar.userInteractionEnabled = NO; // look past our own bar
+    CGPoint center = CGPointMake(CGRectGetMidX(barView.bounds), CGRectGetMidY(barView.bounds));
+    UIView *hit = [window hitTest:[barView convertPoint:center toView:window] withEvent:nil];
+    nativeBar.userInteractionEnabled = wasEnabled;
+    if (!hit) return NO;
+    UIView *branch = barView;
+    for (UIView *common = barView.superview; common; branch = common, common = common.superview) {
+        if (hit == common) return NO;
+        if (![hit isDescendantOfView:common]) continue;
+        UIView *other = hit;
+        while (other.superview != common) other = other.superview;
+        return [common.subviews indexOfObject:other] > [common.subviews indexOfObject:branch];
+    }
+    return NO;
+}
+
 @implementation KTPNativeTabBar
 
 - (void)dealloc {
@@ -1616,12 +1640,21 @@ static BOOL ktp_scrollVisibleListToTop(UIView *view, UIWindow *window);
         self.badgeTimer = nil;
     } else if (!self.badgeTimer) {
         __weak typeof(self) weakSelf = self;
-        self.badgeTimer = [NSTimer scheduledTimerWithTimeInterval:1.0
+        self.badgeTimer = [NSTimer scheduledTimerWithTimeInterval:0.2
                                                           repeats:YES
                                                             block:^(NSTimer * _Nonnull timer) {
+            [weakSelf ktp_syncCover];
             [weakSelf ktp_syncBadges];
         }];
     }
+}
+
+// Presenting a screen does not lay the app's bar out again, so this is polled.
+- (void)ktp_syncCover {
+    UIView *barView = self.handle.barView;
+    if (!self.window || self.hidden || !barView || gKTPPoppingToRoot) return;
+    CGFloat alpha = ktp_isBarCovered(barView, self) ? 0.0 : barView.alpha;
+    if (self.alpha != alpha) self.alpha = alpha;
 }
 
 - (void)ktp_syncBadges {
@@ -1795,7 +1828,7 @@ static BOOL ktp_applyNativeBar(KTPTabBarHandle *handle) {
         : (barView.hidden || !barView.window || ktp_isTabNavPushedInWindow(window));
 
     if (!gKTPPoppingToRoot) {
-        bar.alpha = shouldHide ? 0.0 : barView.alpha;
+        bar.alpha = (shouldHide || ktp_isBarCovered(barView, bar)) ? 0.0 : barView.alpha;
         bar.hidden = shouldHide;
     }
     if (!shouldHide && !gKTPPoppingToRoot && hostView.subviews.lastObject != bar) {
