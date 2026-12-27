@@ -1066,6 +1066,8 @@ static NSString *ktp_badgeValueForTabItem(UIView *tabItem) {
     return nil;
 }
 
+static BOOL ktp_scrollVisibleListToTop(UIView *view, UIWindow *window);
+
 @implementation KTPNativeTabBar
 
 - (void)dealloc {
@@ -1136,6 +1138,10 @@ static NSString *ktp_badgeValueForTabItem(UIView *tabItem) {
     KTPTabBarHandle *h = self.handle;
     if (h.tabItems.count != 5) return;
     UIControl *button = ktp_controlIn(h.tabItems[item.tag]);
+    if ([KTPSettings shared].blockSubTabs && button.isSelected && (item.tag == 0 || item.tag == 2)) {
+        ktp_scrollVisibleListToTop(self.window, self.window);
+        return;
+    }
     [button sendActionsForControlEvents:UIControlEventTouchDown];
     [button sendActionsForControlEvents:UIControlEventTouchUpInside];
     dispatch_async(dispatch_get_main_queue(), ^{ [self ktp_sync]; });
@@ -2643,9 +2649,14 @@ void ktp_registerDeletedMediaTime(long long sentAt) {
 static BOOL ktp_styledLabelHasDeletedPrefix(UIView *view, int depth) {
     if (!view || depth >= 8) return NO;
     const char *clsName = object_getClassName(view);
-    if (clsName && strcmp(clsName, "TalkSharedBase.StyledLabel") == 0) {
-        NSString *text = view.accessibilityLabel;
-        if (text && [text hasPrefix:@"[삭제됨]"]) return YES;
+    BOOL isStyled = (clsName && strcasestr(clsName, "StyledLabel") != NULL);
+    if (isStyled || [view isKindOfClass:[UILabel class]]) {
+        NSString *acc = view.accessibilityLabel;
+        if (acc && [acc hasPrefix:@"\u200B[삭제됨]"]) return YES;
+        if ([view isKindOfClass:[UILabel class]]) {
+            NSString *txt = ((UILabel *)view).text;
+            if (txt && [txt hasPrefix:@"\u200B[삭제됨]"]) return YES;
+        }
     }
     for (UIView *sub in view.subviews) {
         if (ktp_styledLabelHasDeletedPrefix(sub, depth + 1)) return YES;
@@ -2658,7 +2669,7 @@ static BOOL ktp_viewTreeHasDeletedMediaSignal(UIView *view, int depth) {
 
     NSString *acc = view.accessibilityLabel;
     if (acc.length > 0) {
-        if ([acc rangeOfString:@"[삭제됨]"].location != NSNotFound) return YES;
+        if ([acc rangeOfString:@"\u200B[삭제됨]"].location != NSNotFound) return YES;
         if (gKTPDeletedMediaTimeStrings.count > 0) {
             NSString *trimmed = [acc stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
             if (trimmed.length > 0 && [gKTPDeletedMediaTimeStrings containsObject:trimmed]) {
@@ -2670,7 +2681,7 @@ static BOOL ktp_viewTreeHasDeletedMediaSignal(UIView *view, int depth) {
     if ([view isKindOfClass:[UILabel class]]) {
         NSString *txt = ((UILabel *)view).text;
         if (txt.length > 0) {
-            if ([txt rangeOfString:@"[삭제됨]"].location != NSNotFound) return YES;
+            if ([txt rangeOfString:@"\u200B[삭제됨]"].location != NSNotFound) return YES;
             if (gKTPDeletedMediaTimeStrings.count > 0) {
                 NSString *trimmed = [txt stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
                 if (trimmed.length > 0 && [gKTPDeletedMediaTimeStrings containsObject:trimmed]) {
