@@ -42,6 +42,7 @@ int ftruncate(int fd, long len);
 char *getenv(const char *name);
 long time(long *t);
 int getpid(void);
+const void *_dyld_get_image_header(unsigned int index);
 int snprintf(char *buf, unsigned long n, const char *fmt, ...);
 char *strstr(const char *h, const char *n);
 struct tm_ { int sec, min, hour, mday, mon, year, wday, yday, isdst; long gmtoff; const char *zone; };
@@ -93,9 +94,14 @@ static int g_blocked_logged = 0;
 // Short status kept in NSUserDefaults so the view dump can show which build of
 // this file is running and whether the hard-to-see hooks fired.
 static int g_news_ready, g_news_hits, g_more_fails;
+static char g_seen_sections[700];
 static void save_status(void) {
-    char t[80];
-    snprintf(t, sizeof t, "b3 news=%d/%d more=%d", g_news_ready, g_news_hits, g_more_fails);
+    char t[900];
+    id info = MSG(id, id, SEL)((id)objc_getClass("NSBundle"), sel_registerName("mainBundle"));
+    id vkey = MSG(id, id, SEL, const char *)((id)objc_getClass("NSString"), sel_registerName("stringWithUTF8String:"), "CFBundleShortVersionString");
+    id ver = MSG(id, id, SEL, id)(info, sel_registerName("objectForInfoDictionaryKey:"), vkey);
+    const char *v = ver ? MSG(const char *, id, SEL)(ver, sel_registerName("UTF8String")) : "?";
+    snprintf(t, sizeof t, "b4 v%s news=%d/%d more=%d sec:%s", v, g_news_ready, g_news_hits, g_more_fails, g_seen_sections);
     id str = MSG(id, id, SEL, const char *)((id)objc_getClass("NSString"), sel_registerName("stringWithUTF8String:"), t);
     id key = MSG(id, id, SEL, const char *)((id)objc_getClass("NSString"), sel_registerName("stringWithUTF8String:"), "ktp_ad_status");
     id ud = MSG(id, id, SEL)((id)objc_getClass("NSUserDefaults"), sel_registerName("standardUserDefaults"));
@@ -425,35 +431,48 @@ static void init_adcells(void) {
 
 // ---------------------------------------------------------------------------
 // News feed banner: its section has a fixed height, so the cell cannot shrink
-// itself. The section is rebuilt with a 0.1pt group. Its caller is recognised
-// by the code that follows the call (insets top 6 / bottom 16), which appears
-// exactly once in both 26.10.0 and 26.11.2.
+// itself. A section whose group is exactly 100pt absolute (the banner cell's
+// size) and is made by the app is rebuilt 0.1pt high. Every section the app
+// makes is also noted (caller offset, a=absolute/o=other, height) for the dump.
 // ---------------------------------------------------------------------------
 static id (*g_sectionWithGroup)(id, SEL, id);
 
-static int is_news_banner(const unsigned *ret) {
-    static const unsigned sig[5] = { // ret+16: fmov d0,#16; movi v1,#0; fcsel d2; fmov d0,#6; movi v3,#0
-        0x1e661000, 0x6f00e401, 0x1e601c22, 0x1e631000, 0x6f00e403 };
-    for (int i = 0; i < 5; i++)
-        if (ret[4 + i] != sig[i]) return 0;
-    return 1;
+static void note_section(unsigned long off, char kind, int height) {
+    char one[40];
+    snprintf(one, sizeof one, " %lx:%c%d", off, kind, height);
+    if (strstr(g_seen_sections, one)) return;
+    int n = 0;
+    while (g_seen_sections[n]) n++;
+    if (n + 40 >= (int)sizeof g_seen_sections) return;
+    snprintf(g_seen_sections + n, sizeof g_seen_sections - n, "%s", one);
+    save_status();
 }
 
 static id h_sectionWithGroup(id self, SEL cmd, id group) {
-    if (is_news_banner((const unsigned *)__builtin_return_address(0))) {
-        id dim = (id)objc_getClass("NSCollectionLayoutDimension");
-        id w = MSG(id, id, SEL, double)(dim, sel_registerName("fractionalWidthDimension:"), 1.0);
-        id h = MSG(id, id, SEL, double)(dim, sel_registerName("absoluteDimension:"), 0.1);
-        id size = MSG(id, id, SEL, id, id)((id)objc_getClass("NSCollectionLayoutSize"),
-                      sel_registerName("sizeWithWidthDimension:heightDimension:"), w, h);
-        id item = MSG(id, id, SEL, id)((id)objc_getClass("NSCollectionLayoutItem"),
-                      sel_registerName("itemWithLayoutSize:"), size);
-        id items = MSG(id, id, SEL, id)((id)objc_getClass("NSArray"), sel_registerName("arrayWithObject:"), item);
-        group = MSG(id, id, SEL, id, id)((id)objc_getClass("NSCollectionLayoutGroup"),
-                      sel_registerName("horizontalGroupWithLayoutSize:subitems:"), size, items);
-        flog("news banner section collapsed");
-        g_news_hits++;
-        save_status();
+    unsigned long lr = (unsigned long)__builtin_return_address(0);
+    unsigned long base = (unsigned long)_dyld_get_image_header(0);
+    unsigned long off = lr - base;
+    if (group && lr > base && off < 0x8000000) { // called from the app itself
+        id size = MSG(id, id, SEL)(group, sel_registerName("layoutSize"));
+        id dim = MSG(id, id, SEL)(size, sel_registerName("heightDimension"));
+        double height = MSG(double, id, SEL)(dim, sel_registerName("dimension"));
+        int absolute = MSG(char, id, SEL)(dim, sel_registerName("isAbsolute")) != 0;
+        note_section(off, absolute ? 'a' : 'o', (int)(height + 0.5));
+        if (absolute && height > 99.5 && height < 100.5) {
+            id dims = (id)objc_getClass("NSCollectionLayoutDimension");
+            id w = MSG(id, id, SEL, double)(dims, sel_registerName("fractionalWidthDimension:"), 1.0);
+            id h = MSG(id, id, SEL, double)(dims, sel_registerName("absoluteDimension:"), 0.1);
+            id small = MSG(id, id, SEL, id, id)((id)objc_getClass("NSCollectionLayoutSize"),
+                          sel_registerName("sizeWithWidthDimension:heightDimension:"), w, h);
+            id item = MSG(id, id, SEL, id)((id)objc_getClass("NSCollectionLayoutItem"),
+                          sel_registerName("itemWithLayoutSize:"), small);
+            id items = MSG(id, id, SEL, id)((id)objc_getClass("NSArray"), sel_registerName("arrayWithObject:"), item);
+            group = MSG(id, id, SEL, id, id)((id)objc_getClass("NSCollectionLayoutGroup"),
+                          sel_registerName("horizontalGroupWithLayoutSize:subitems:"), small, items);
+            flog("news banner section collapsed");
+            g_news_hits++;
+            save_status();
+        }
     }
     return g_sectionWithGroup(self, cmd, group);
 }
