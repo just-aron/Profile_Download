@@ -3601,6 +3601,50 @@ static void ktp_openInSafariIfNeeded(NSURL *url) {
 
 @end
 
+static CFTimeInterval gKTPLastTouchedDeletedMsgTime = 0;
+
+static BOOL ktp_isDeletedMessageCell(UITableViewCell *cell) {
+    if (!cell || !cell.contentView) return NO;
+    if (cell.contentView.alpha < 0.7) return YES;
+    UIView *badge = [cell.contentView viewWithTag:kKTPDeletedBadgeTag];
+    if (badge && !badge.hidden) return YES;
+    if (ktp_styledLabelHasDeletedPrefix(cell.contentView, 0)) return YES;
+    return NO;
+}
+
+@implementation UIWindow (KaTalkPlusDeletedTouch)
+
+- (void)ktp_sendEvent:(UIEvent *)event {
+    if (event.type == UIEventTypeTouches && [KTPSettings shared].keepDeleted) {
+        Class chatTableCls = objc_getClass("KakaoTalk.ChattingTableView");
+        if (chatTableCls) {
+            for (UITouch *touch in [event allTouches]) {
+                if (touch.phase != UITouchPhaseBegan) continue;
+                UIView *v = touch.view;
+                UITableViewCell *foundCell = nil;
+                BOOL insideChatTable = NO;
+                while (v) {
+                    if (!foundCell && [v isKindOfClass:[UITableViewCell class]]) {
+                        foundCell = (UITableViewCell *)v;
+                    }
+                    if ([v isKindOfClass:chatTableCls]) {
+                        insideChatTable = YES;
+                        break;
+                    }
+                    v = v.superview;
+                }
+                if (insideChatTable && foundCell) {
+                    gKTPLastTouchedDeletedMsgTime = ktp_isDeletedMessageCell(foundCell) ? CACurrentMediaTime() : 0;
+                    break;
+                }
+            }
+        }
+    }
+    [self ktp_sendEvent:event];
+}
+
+@end
+
 @implementation UIViewController (KaTalkPlusSafari)
 
 - (void)ktp_presentViewController:(UIViewController *)viewControllerToPresent
@@ -3612,6 +3656,41 @@ static void ktp_openInSafariIfNeeded(NSURL *url) {
         if (ktp_isExternalSafariURL(url)) {
             ktp_openInSafariIfNeeded(url);
             if (completion) completion();
+            return;
+        }
+    }
+    if ([KTPSettings shared].keepDeleted &&
+        [viewControllerToPresent isKindOfClass:[UIAlertController class]] &&
+        gKTPLastTouchedDeletedMsgTime > 0 &&
+        (CACurrentMediaTime() - gKTPLastTouchedDeletedMsgTime) < 20.0) {
+        UIAlertController *origAlert = (UIAlertController *)viewControllerToPresent;
+        NSMutableArray<UIAlertAction *> *keptActions = [NSMutableArray array];
+        BOOL removedDeleteForAll = NO;
+        for (UIAlertAction *act in origAlert.actions) {
+            NSString *t = act.title ?: @"";
+            if ([t containsString:@"모두에게서 삭제"] ||
+                [t containsString:@"Delete for Everyone"] ||
+                [t containsString:@"Delete for All"]) {
+                removedDeleteForAll = YES;
+                continue;
+            }
+            [keptActions addObject:act];
+        }
+        if (removedDeleteForAll && keptActions.count >= 2) {
+            UIAlertController *filtered =
+                [UIAlertController alertControllerWithTitle:origAlert.title
+                                                    message:origAlert.message
+                                             preferredStyle:origAlert.preferredStyle];
+            for (UIAlertAction *act in keptActions) {
+                [filtered addAction:[act copy]];
+            }
+            if (origAlert.popoverPresentationController && filtered.popoverPresentationController) {
+                filtered.popoverPresentationController.sourceView = origAlert.popoverPresentationController.sourceView;
+                filtered.popoverPresentationController.sourceRect = origAlert.popoverPresentationController.sourceRect;
+                filtered.popoverPresentationController.barButtonItem = origAlert.popoverPresentationController.barButtonItem;
+            }
+            gKTPLastTouchedDeletedMsgTime = 0;
+            [self ktp_presentViewController:filtered animated:flag completion:completion];
             return;
         }
     }
@@ -4558,6 +4637,9 @@ static void ktp_init(void) {
         ktp_swizzle([SFSafariViewController class],
                     @selector(initWithURL:configuration:),
                     @selector(ktp_initWithURL:configuration:));
+        ktp_swizzle([UIWindow class],
+                    @selector(sendEvent:),
+                    @selector(ktp_sendEvent:));
         ktp_swizzle([UIViewController class],
                     @selector(presentViewController:animated:completion:),
                     @selector(ktp_presentViewController:animated:completion:));
