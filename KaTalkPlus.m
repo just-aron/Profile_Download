@@ -35,6 +35,10 @@ static NSString * const kKTPKeyStripMetadata = @"ktp_strip_metadata";
 static NSString * const kKTPKeyExpandOpenChats = @"ktp_expand_openchats";
 static NSString * const kKTPKeyOpenLinksInSafari = @"ktp_open_links_safari";
 static NSString * const kKTPKeyConfirmVoiceCall = @"ktp_confirm_voice_call";
+static NSString * const kKTPKeyCleanLinkTracking = @"ktp_clean_link_tracking";
+static NSString * const kKTPKeyDismissKeyboardOnScroll = @"ktp_dismiss_kb_scroll";
+static NSString * const kKTPKeyMuteVideosByDefault = @"ktp_mute_videos";
+static NSString * const kKTPKeyPlaybackRate = @"ktp_playback_rate";
 
 static const void *kKTPWindowInstalledKey = &kKTPWindowInstalledKey;
 static const void *kKTPBarShadowViewKey = &kKTPBarShadowViewKey;
@@ -114,9 +118,15 @@ static NSArray<UIWindow *> *ktp_allWindows(void) {
 @property (nonatomic, assign) BOOL expandOpenChats;
 @property (nonatomic, assign) BOOL openLinksInSafari;
 @property (nonatomic, assign) BOOL confirmVoiceCall;
+@property (nonatomic, assign) BOOL cleanLinkTracking;
+@property (nonatomic, assign) BOOL dismissKeyboardOnScroll;
+@property (nonatomic, assign) BOOL muteVideosByDefault;
+@property (nonatomic, assign) float playbackRate;
 + (instancetype)shared;
 - (BOOL)isTabVisibleAtIndex:(NSInteger)idx;
 - (void)resetDefaults;
+- (NSString *)exportJSONString;
+- (BOOL)importJSONString:(NSString *)json;
 @end
 
 @implementation KTPSettings
@@ -154,6 +164,10 @@ static NSArray<UIWindow *> *ktp_allWindows(void) {
             kKTPKeyExpandOpenChats: @YES,
             kKTPKeyOpenLinksInSafari: @YES,
             kKTPKeyConfirmVoiceCall: @YES,
+            kKTPKeyCleanLinkTracking: @YES,
+            kKTPKeyDismissKeyboardOnScroll: @YES,
+            kKTPKeyMuteVideosByDefault: @YES,
+            kKTPKeyPlaybackRate: @(1.0f),
         }];
     }
     return self;
@@ -327,6 +341,107 @@ static NSArray<UIWindow *> *ktp_allWindows(void) {
     [[NSUserDefaults standardUserDefaults] synchronize];
 }
 
+- (BOOL)cleanLinkTracking {
+    return [[NSUserDefaults standardUserDefaults] boolForKey:kKTPKeyCleanLinkTracking];
+}
+- (void)setCleanLinkTracking:(BOOL)val {
+    [[NSUserDefaults standardUserDefaults] setBool:val forKey:kKTPKeyCleanLinkTracking];
+    [[NSUserDefaults standardUserDefaults] synchronize];
+}
+
+- (BOOL)dismissKeyboardOnScroll {
+    return [[NSUserDefaults standardUserDefaults] boolForKey:kKTPKeyDismissKeyboardOnScroll];
+}
+- (void)setDismissKeyboardOnScroll:(BOOL)val {
+    [[NSUserDefaults standardUserDefaults] setBool:val forKey:kKTPKeyDismissKeyboardOnScroll];
+    [[NSUserDefaults standardUserDefaults] synchronize];
+}
+
+- (BOOL)muteVideosByDefault {
+    return [[NSUserDefaults standardUserDefaults] boolForKey:kKTPKeyMuteVideosByDefault];
+}
+- (void)setMuteVideosByDefault:(BOOL)val {
+    [[NSUserDefaults standardUserDefaults] setBool:val forKey:kKTPKeyMuteVideosByDefault];
+    [[NSUserDefaults standardUserDefaults] synchronize];
+}
+
+- (float)playbackRate {
+    float v = [[NSUserDefaults standardUserDefaults] floatForKey:kKTPKeyPlaybackRate];
+    if (v < 1.0f || !isfinite(v)) v = 1.0f;
+    if (v > 2.0f) v = 2.0f;
+    return roundf(v * 20.0f) / 20.0f;
+}
+- (void)setPlaybackRate:(float)val {
+    float clamped = MIN(2.0f, MAX(1.0f, val));
+    float snapped = roundf(clamped * 20.0f) / 20.0f;
+    [[NSUserDefaults standardUserDefaults] setFloat:snapped forKey:kKTPKeyPlaybackRate];
+    [[NSUserDefaults standardUserDefaults] synchronize];
+}
+
+- (NSArray<NSString *> *)allBoolKeys {
+    return @[
+        kKTPKeyOneFingerEnabled,
+        kKTPKeyTwoFingerEnabled,
+        kKTPKeyVideoEnabled,
+        kKTPKeyGlassTabBarEnabled,
+        kKTPKeyShowTabChats,
+        kKTPKeyShowTabOpenChats,
+        kKTPKeyShowTabShopping,
+        kKTPKeyShowTabMore,
+        kKTPKeyAdBlockEnabled,
+        kKTPKeyHideCommunity,
+        kKTPKeyKeepDeleted,
+        kKTPKeyBlockSubTabs,
+        kKTPKeyHideTyping,
+        kKTPKeyStripMetadata,
+        kKTPKeyExpandOpenChats,
+        kKTPKeyOpenLinksInSafari,
+        kKTPKeyConfirmVoiceCall,
+        kKTPKeyCleanLinkTracking,
+        kKTPKeyDismissKeyboardOnScroll,
+        kKTPKeyMuteVideosByDefault,
+    ];
+}
+
+- (NSString *)exportJSONString {
+    NSUserDefaults *ud = [NSUserDefaults standardUserDefaults];
+    NSMutableDictionary *dict = [NSMutableDictionary dictionary];
+    for (NSString *key in [self allBoolKeys]) {
+        dict[key] = @([ud boolForKey:key]);
+    }
+    dict[kKTPKeyPlaybackRate] = @(self.playbackRate);
+    NSData *data = [NSJSONSerialization dataWithJSONObject:dict options:NSJSONWritingPrettyPrinted error:nil];
+    return data ? [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding] : nil;
+}
+
+- (BOOL)importJSONString:(NSString *)json {
+    if (!json || json.length == 0) return NO;
+    NSData *data = [json dataUsingEncoding:NSUTF8StringEncoding];
+    if (!data) return NO;
+    id obj = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
+    if (![obj isKindOfClass:[NSDictionary class]]) return NO;
+    NSDictionary *dict = (NSDictionary *)obj;
+    NSUserDefaults *ud = [NSUserDefaults standardUserDefaults];
+    BOOL appliedAny = NO;
+    for (NSString *key in [self allBoolKeys]) {
+        id val = dict[key];
+        if ([val isKindOfClass:[NSNumber class]]) {
+            [ud setBool:[val boolValue] forKey:key];
+            appliedAny = YES;
+        }
+    }
+    id rateVal = dict[kKTPKeyPlaybackRate];
+    if ([rateVal isKindOfClass:[NSNumber class]]) {
+        self.playbackRate = [rateVal floatValue];
+        appliedAny = YES;
+    }
+    if (appliedAny) {
+        [ud synchronize];
+        [self postChange];
+    }
+    return appliedAny;
+}
+
 - (BOOL)isTabVisibleAtIndex:(NSInteger)idx {
     switch (idx) {
         case 0: return YES;
@@ -360,10 +475,148 @@ static NSArray<UIWindow *> *ktp_allWindows(void) {
     [ud setBool:YES forKey:kKTPKeyExpandOpenChats];
     [ud setBool:YES forKey:kKTPKeyOpenLinksInSafari];
     [ud setBool:YES forKey:kKTPKeyConfirmVoiceCall];
+    [ud setBool:YES forKey:kKTPKeyCleanLinkTracking];
+    [ud setBool:YES forKey:kKTPKeyDismissKeyboardOnScroll];
+    [ud setBool:YES forKey:kKTPKeyMuteVideosByDefault];
+    [ud setFloat:1.0f forKey:kKTPKeyPlaybackRate];
     [self postChange];
 }
 
 @end
+
+#pragma mark - Cache & Toast Helpers
+
+static void ktp_showSimpleToast(UIWindow *window, NSString *message, BOOL isError) {
+    if (!window || message.length == 0) return;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        UILabel *label = [[UILabel alloc] init];
+        label.text = message;
+        label.textColor = [UIColor whiteColor];
+        label.font = [UIFont systemFontOfSize:14 weight:UIFontWeightSemibold];
+        label.textAlignment = NSTextAlignmentCenter;
+        label.numberOfLines = 2;
+        label.backgroundColor = isError
+            ? [UIColor colorWithRed:0.80 green:0.15 blue:0.15 alpha:0.90]
+            : [UIColor colorWithWhite:0.0 alpha:0.84];
+        label.layer.cornerRadius = 12.0;
+        label.layer.masksToBounds = YES;
+        label.alpha = 0.0;
+
+        CGFloat maxWidth = MIN(window.bounds.size.width - 48.0, 320.0);
+        CGSize textSize = [label sizeThatFits:CGSizeMake(maxWidth - 28.0, 120.0)];
+        CGFloat w = MIN(maxWidth, textSize.width + 28.0);
+        CGFloat h = textSize.height + 18.0;
+        CGFloat bottomInset = 34.0;
+        if (@available(iOS 11.0, *)) {
+            bottomInset = MAX(window.safeAreaInsets.bottom, 20.0) + 24.0;
+        }
+        label.frame = CGRectMake((window.bounds.size.width - w) * 0.5,
+                                 window.bounds.size.height - bottomInset - h,
+                                 w,
+                                 h);
+        [window addSubview:label];
+
+        [UIView animateWithDuration:0.20 animations:^{
+            label.alpha = 1.0;
+        } completion:^(BOOL finished) {
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.8 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+                [UIView animateWithDuration:0.25 animations:^{
+                    label.alpha = 0.0;
+                } completion:^(BOOL done) {
+                    [label removeFromSuperview];
+                }];
+            });
+        }];
+    });
+}
+
+static NSArray<NSString *> *ktp_cacheDirectories(void) {
+    NSMutableArray<NSString *> *dirs = [NSMutableArray array];
+    NSString *home = NSHomeDirectory();
+    if (!home) return dirs;
+    [dirs addObject:[home stringByAppendingPathComponent:@"Library/Caches"]];
+    [dirs addObject:[home stringByAppendingPathComponent:@"tmp"]];
+
+    NSString *fakeGroups = [home stringByAppendingPathComponent:@"Documents/FakeGroupContainers"];
+    NSFileManager *fm = [NSFileManager defaultManager];
+    NSArray<NSString *> *entries = [fm contentsOfDirectoryAtPath:fakeGroups error:nil];
+    for (NSString *entry in entries) {
+        NSString *gCaches = [[fakeGroups stringByAppendingPathComponent:entry] stringByAppendingPathComponent:@"Library/Caches"];
+        BOOL isDir = NO;
+        if ([fm fileExistsAtPath:gCaches isDirectory:&isDir] && isDir) {
+            [dirs addObject:gCaches];
+        }
+        NSString *gTmp = [[fakeGroups stringByAppendingPathComponent:entry] stringByAppendingPathComponent:@"tmp"];
+        if ([fm fileExistsAtPath:gTmp isDirectory:&isDir] && isDir) {
+            [dirs addObject:gTmp];
+        }
+    }
+    return dirs;
+}
+
+static unsigned long long ktp_directorySize(NSString *dirPath) {
+    NSFileManager *fm = [NSFileManager defaultManager];
+    BOOL isDir = NO;
+    if (![fm fileExistsAtPath:dirPath isDirectory:&isDir] || !isDir) return 0;
+    unsigned long long total = 0;
+    NSDirectoryEnumerator *en = [fm enumeratorAtURL:[NSURL fileURLWithPath:dirPath isDirectory:YES]
+                         includingPropertiesForKeys:@[NSURLFileSizeKey, NSURLIsRegularFileKey]
+                                            options:0
+                                       errorHandler:nil];
+    for (NSURL *url in en) {
+        NSNumber *isReg = nil;
+        [url getResourceValue:&isReg forKey:NSURLIsRegularFileKey error:nil];
+        if ([isReg boolValue]) {
+            NSNumber *sz = nil;
+            [url getResourceValue:&sz forKey:NSURLFileSizeKey error:nil];
+            total += [sz unsignedLongLongValue];
+        }
+    }
+    return total;
+}
+
+static void ktp_calculateCacheSizeBytes(void (^completion)(unsigned long long bytes)) {
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
+        unsigned long long total = 0;
+        for (NSString *dir in ktp_cacheDirectories()) {
+            total += ktp_directorySize(dir);
+        }
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if (completion) completion(total);
+        });
+    });
+}
+
+static void ktp_clearCacheDirectories(void (^completion)(unsigned long long freedBytes)) {
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+        NSFileManager *fm = [NSFileManager defaultManager];
+        unsigned long long before = 0;
+        NSArray<NSString *> *dirs = ktp_cacheDirectories();
+        for (NSString *dir in dirs) {
+            before += ktp_directorySize(dir);
+            NSArray<NSString *> *items = [fm contentsOfDirectoryAtPath:dir error:nil];
+            for (NSString *name in items) {
+                [fm removeItemAtPath:[dir stringByAppendingPathComponent:name] error:nil];
+            }
+        }
+        unsigned long long after = 0;
+        for (NSString *dir in dirs) {
+            after += ktp_directorySize(dir);
+        }
+        unsigned long long freed = (before > after) ? (before - after) : 0;
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if (completion) completion(freed);
+        });
+    });
+}
+
+static NSString *ktp_formatBytes(unsigned long long bytes) {
+    double mb = (double)bytes / (1024.0 * 1024.0);
+    if (mb >= 1024.0) {
+        return [NSString stringWithFormat:@"%.2f GB", mb / 1024.0];
+    }
+    return [NSString stringWithFormat:@"%.1f MB", mb];
+}
 
 #pragma mark - KTPSettingsViewController
 
@@ -376,6 +629,7 @@ typedef NS_ENUM(NSInteger, KTPSettingsPage) {
 
 @interface KTPSettingsDetailViewController : UITableViewController
 @property (nonatomic, assign) KTPSettingsPage page;
+@property (nonatomic, weak) UILabel *rateValueLabel;
 - (instancetype)initWithPage:(KTPSettingsPage)page;
 @end
 
@@ -413,7 +667,7 @@ typedef NS_ENUM(NSInteger, KTPSettingsPage) {
 }
 
 - (NSInteger)numberOfSectionsInTableView:(UITableView *)tableView {
-    return (self.page == KTPSettingsPageTabBar) ? 2 : 1;
+    return (self.page == KTPSettingsPageTabBar || self.page == KTPSettingsPageChat) ? 2 : 1;
 }
 
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
@@ -423,7 +677,7 @@ typedef NS_ENUM(NSInteger, KTPSettingsPage) {
         case KTPSettingsPageTabBar:
             return (section == 0) ? 1 : 6;
         case KTPSettingsPageChat:
-            return 5;
+            return (section == 0) ? 7 : 2;
         case KTPSettingsPageHomeFeed:
             return 3;
     }
@@ -437,7 +691,7 @@ typedef NS_ENUM(NSInteger, KTPSettingsPage) {
         case KTPSettingsPageTabBar:
             return (section == 0) ? @"리퀴드 글래스 탭바" : @"탭바 항목 표시";
         case KTPSettingsPageChat:
-            return @"메시지 · 입력 상태";
+            return (section == 0) ? @"메시지 · 개인정보" : @"미디어 재생";
         case KTPSettingsPageHomeFeed:
             return @"광고 · 추천";
     }
@@ -454,9 +708,12 @@ typedef NS_ENUM(NSInteger, KTPSettingsPage) {
             }
             return nil;
         case KTPSettingsPageChat: {
-            NSString *text = @"'삭제된 메시지 보기', '입력 중 표시 숨기기'는 앱을 완전히 종료했다가 다시 실행해야 적용되며, 나머지 옵션은 바로 적용됩니다.";
-            return [text stringByAppendingFormat:@"\n입력 중 숨기기: %@ (막은 입력 신호 %d회)",
-                    ktp_typing_hooked ? @"적용됨" : @"적용 안 됨", ktp_typing_blocked];
+            if (section == 0) {
+                NSString *text = @"'삭제된 메시지 보기', '입력 중 표시 숨기기'는 앱을 완전히 종료했다가 다시 실행해야 적용되며, 나머지 옵션은 바로 적용됩니다.";
+                return [text stringByAppendingFormat:@"\n입력 중 숨기기: %@ (막은 입력 신호 %d회)",
+                        ktp_typing_hooked ? @"적용됨" : @"적용 안 됨", ktp_typing_blocked];
+            }
+            return @"영상은 무음으로 시작하며(음성메시지 제외), 재생 속도는 1.00x~2.00x 범위에서 0.05 단위로 조절할 수 있습니다.";
         }
         case KTPSettingsPageHomeFeed:
             return @"광고 배너와 오픈채팅 탭의 커뮤니티 영역을 숨깁니다. '오픈채팅 목록 자동 펼치기'는 바로 적용되며, 나머지는 앱을 완전히 종료했다가 다시 실행해야 적용됩니다.";
@@ -465,6 +722,9 @@ typedef NS_ENUM(NSInteger, KTPSettingsPage) {
 }
 
 - (CGFloat)tableView:(UITableView *)tableView heightForRowAtIndexPath:(NSIndexPath *)indexPath {
+    if (self.page == KTPSettingsPageChat && indexPath.section == 1 && indexPath.row == 1) {
+        return 72.0;
+    }
     return 48.0;
 }
 
@@ -512,19 +772,62 @@ typedef NS_ENUM(NSInteger, KTPSettingsPage) {
     }
 
     if (self.page == KTPSettingsPageChat) {
+        if (indexPath.section == 0) {
+            switch (indexPath.row) {
+                case 0: return [self makeSwitchCellWithTitle:@"삭제된 메시지 보기" on:s.keepDeleted tag:402];
+                case 1: return [self makeSwitchCellWithTitle:@"입력 중 표시 숨기기" on:s.hideTyping tag:403];
+                case 2: return [self makeSwitchCellWithTitle:@"전송 시 사진·영상 위치/메타데이터 제거" on:s.stripMetadata tag:404];
+                case 3: return [self makeSwitchCellWithTitle:@"외부 링크 Safari로 바로 열기" on:s.openLinksInSafari tag:406];
+                case 4: return [self makeSwitchCellWithTitle:@"링크 추적 파라미터 제거" on:s.cleanLinkTracking tag:408];
+                case 5: return [self makeSwitchCellWithTitle:@"보이스톡·페이스톡 발신 확인" on:s.confirmVoiceCall tag:407];
+                default: return [self makeSwitchCellWithTitle:@"스크롤 시 키보드 자동 내리기" on:s.dismissKeyboardOnScroll tag:409];
+            }
+        }
         if (indexPath.row == 0) {
-            return [self makeSwitchCellWithTitle:@"삭제된 메시지 보기" on:s.keepDeleted tag:402];
+            return [self makeSwitchCellWithTitle:@"영상 기본 음소거 시작" on:s.muteVideosByDefault tag:410];
         }
-        if (indexPath.row == 1) {
-            return [self makeSwitchCellWithTitle:@"입력 중 표시 숨기기" on:s.hideTyping tag:403];
+        UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
+        cell.selectionStyle = UITableViewCellSelectionStyleNone;
+
+        UILabel *titleLabel = [[UILabel alloc] init];
+        titleLabel.text = @"재생 속도";
+        titleLabel.font = [UIFont systemFontOfSize:15 weight:UIFontWeightRegular];
+        titleLabel.translatesAutoresizingMaskIntoConstraints = NO;
+
+        UILabel *valLabel = [[UILabel alloc] init];
+        valLabel.text = [NSString stringWithFormat:@"%.2fx", s.playbackRate];
+        valLabel.font = [UIFont monospacedDigitSystemFontOfSize:14 weight:UIFontWeightMedium];
+        if (@available(iOS 13.0, *)) {
+            valLabel.textColor = [UIColor secondaryLabelColor];
+        } else {
+            valLabel.textColor = [UIColor grayColor];
         }
-        if (indexPath.row == 2) {
-            return [self makeSwitchCellWithTitle:@"전송 시 사진·영상 위치/메타데이터 제거" on:s.stripMetadata tag:404];
-        }
-        if (indexPath.row == 3) {
-            return [self makeSwitchCellWithTitle:@"외부 링크 Safari로 바로 열기" on:s.openLinksInSafari tag:406];
-        }
-        return [self makeSwitchCellWithTitle:@"보이스톡·페이스톡 발신 확인" on:s.confirmVoiceCall tag:407];
+        valLabel.translatesAutoresizingMaskIntoConstraints = NO;
+
+        UISlider *slider = [[UISlider alloc] init];
+        slider.minimumValue = 1.0f;
+        slider.maximumValue = 2.0f;
+        slider.value = s.playbackRate;
+        slider.continuous = YES;
+        [slider addTarget:self action:@selector(rateSliderChanged:) forControlEvents:UIControlEventValueChanged];
+        slider.translatesAutoresizingMaskIntoConstraints = NO;
+
+        [cell.contentView addSubview:titleLabel];
+        [cell.contentView addSubview:valLabel];
+        [cell.contentView addSubview:slider];
+
+        [NSLayoutConstraint activateConstraints:@[
+            [titleLabel.leadingAnchor constraintEqualToAnchor:cell.contentView.layoutMarginsGuide.leadingAnchor],
+            [titleLabel.topAnchor constraintEqualToAnchor:cell.contentView.topAnchor constant:10.0],
+            [valLabel.trailingAnchor constraintEqualToAnchor:cell.contentView.layoutMarginsGuide.trailingAnchor],
+            [valLabel.centerYAnchor constraintEqualToAnchor:titleLabel.centerYAnchor],
+            [slider.leadingAnchor constraintEqualToAnchor:cell.contentView.layoutMarginsGuide.leadingAnchor],
+            [slider.trailingAnchor constraintEqualToAnchor:cell.contentView.layoutMarginsGuide.trailingAnchor],
+            [slider.topAnchor constraintEqualToAnchor:titleLabel.bottomAnchor constant:6.0],
+            [slider.bottomAnchor constraintEqualToAnchor:cell.contentView.bottomAnchor constant:-8.0],
+        ]];
+        self.rateValueLabel = valLabel;
+        return cell;
     }
 
     if (indexPath.row == 0) {
@@ -556,13 +859,26 @@ typedef NS_ENUM(NSInteger, KTPSettingsPage) {
         case 405: s.expandOpenChats = sender.isOn; break;
         case 406: s.openLinksInSafari = sender.isOn; break;
         case 407: s.confirmVoiceCall = sender.isOn; break;
+        case 408: s.cleanLinkTracking = sender.isOn; break;
+        case 409: s.dismissKeyboardOnScroll = sender.isOn; break;
+        case 410: s.muteVideosByDefault = sender.isOn; break;
         default: break;
     }
+}
+
+- (void)rateSliderChanged:(UISlider *)sender {
+    float snapped = roundf(sender.value * 20.0f) / 20.0f;
+    if (snapped < 1.0f) snapped = 1.0f;
+    if (snapped > 2.0f) snapped = 2.0f;
+    sender.value = snapped;
+    self.rateValueLabel.text = [NSString stringWithFormat:@"%.2fx", snapped];
+    [KTPSettings shared].playbackRate = snapped;
 }
 
 @end
 
 @interface KTPSettingsViewController : UITableViewController
+@property (nonatomic, copy) NSString *cacheSizeText;
 @end
 
 @implementation KTPSettingsViewController
@@ -578,11 +894,24 @@ typedef NS_ENUM(NSInteger, KTPSettingsPage) {
 - (void)viewDidLoad {
     [super viewDidLoad];
     self.title = @"KaTalkPlus 설정";
+    self.cacheSizeText = @"계산 중...";
     self.navigationItem.rightBarButtonItem =
         [[UIBarButtonItem alloc] initWithTitle:@"완료"
                                          style:UIBarButtonItemStyleDone
                                         target:self
                                         action:@selector(closeTapped)];
+    [self refreshCacheSize];
+}
+
+- (void)refreshCacheSize {
+    __weak typeof(self) weakSelf = self;
+    ktp_calculateCacheSizeBytes(^(unsigned long long bytes) {
+        __strong typeof(weakSelf) strongSelf = weakSelf;
+        if (!strongSelf) return;
+        strongSelf.cacheSizeText = ktp_formatBytes(bytes);
+        [strongSelf.tableView reloadRowsAtIndexPaths:@[[NSIndexPath indexPathForRow:0 inSection:1]]
+                                    withRowAnimation:UITableViewRowAnimationNone];
+    });
 }
 
 - (void)closeTapped {
@@ -590,19 +919,23 @@ typedef NS_ENUM(NSInteger, KTPSettingsPage) {
 }
 
 - (NSInteger)numberOfSectionsInTableView:(UITableView *)tableView {
-    return 2;
+    return 3;
 }
 
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
-    return (section == 0) ? 4 : 1;
+    if (section == 0) return 4;
+    if (section == 1) return 3;
+    return 1;
 }
 
 - (NSString *)tableView:(UITableView *)tableView titleForHeaderInSection:(NSInteger)section {
-    return (section == 1) ? @"초기화" : nil;
+    if (section == 1) return @"관리";
+    if (section == 2) return @"초기화";
+    return nil;
 }
 
 - (NSString *)tableView:(UITableView *)tableView titleForFooterInSection:(NSInteger)section {
-    if (section == 1) {
+    if (section == 2) {
         return [NSString stringWithFormat:@"홈 탭 길게 누르기 또는 화면 아무 곳이나 세 손가락 길게 누르기로 이 설정을 열 수 있습니다.\n감지된 탭바: %@",
                 gKTPLastDetectedSummary ?: @"없음"];
     }
@@ -646,6 +979,26 @@ typedef NS_ENUM(NSInteger, KTPSettingsPage) {
         }
     }
 
+    if (indexPath.section == 1) {
+        if (indexPath.row == 0) {
+            UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleValue1 reuseIdentifier:nil];
+            cell.textLabel.text = @"임시 캐시 정리";
+            cell.textLabel.font = [UIFont systemFontOfSize:15 weight:UIFontWeightRegular];
+            cell.detailTextLabel.text = self.cacheSizeText ?: @"계산 중...";
+            cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
+            return cell;
+        }
+        UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
+        cell.textLabel.text = (indexPath.row == 1) ? @"설정 백업 (클립보드 복사)" : @"설정 불러오기 (클립보드)";
+        cell.textLabel.font = [UIFont systemFontOfSize:15 weight:UIFontWeightRegular];
+        if (@available(iOS 13.0, *)) {
+            cell.textLabel.textColor = [UIColor systemBlueColor];
+        } else {
+            cell.textLabel.textColor = [UIColor blueColor];
+        }
+        return cell;
+    }
+
     UITableViewCell *resetCell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
     resetCell.textLabel.text = @"기본값으로 초기화";
     resetCell.textLabel.textAlignment = NSTextAlignmentCenter;
@@ -665,7 +1018,60 @@ typedef NS_ENUM(NSInteger, KTPSettingsPage) {
         [self.navigationController pushViewController:detail animated:YES];
         return;
     }
-    if (indexPath.section == 1 && indexPath.row == 0) {
+    if (indexPath.section == 1) {
+        UIWindow *win = self.view.window;
+        if (indexPath.row == 0) {
+            UIAlertController *alert =
+                [UIAlertController alertControllerWithTitle:@"임시 캐시 정리"
+                                                    message:@"대화 내역은 유지되며 이미지·임시 캐시만 삭제됩니다."
+                                             preferredStyle:UIAlertControllerStyleAlert];
+            [alert addAction:[UIAlertAction actionWithTitle:@"취소" style:UIAlertActionStyleCancel handler:nil]];
+            [alert addAction:[UIAlertAction actionWithTitle:@"정리하기"
+                                                      style:UIAlertActionStyleDestructive
+                                                    handler:^(UIAlertAction * _Nonnull action) {
+                __weak typeof(self) weakSelf = self;
+                ktp_clearCacheDirectories(^(unsigned long long freedBytes) {
+                    if (@available(iOS 10.0, *)) {
+                        [[[UINotificationFeedbackGenerator alloc] init] notificationOccurred:UINotificationFeedbackTypeSuccess];
+                    }
+                    ktp_showSimpleToast(win,
+                                        [NSString stringWithFormat:@"%@ 캐시를 정리했습니다", ktp_formatBytes(freedBytes)],
+                                        NO);
+                    [weakSelf refreshCacheSize];
+                });
+            }]];
+            [self presentViewController:alert animated:YES completion:nil];
+            return;
+        }
+        if (indexPath.row == 1) {
+            NSString *json = [[KTPSettings shared] exportJSONString];
+            if (json.length > 0) {
+                [UIPasteboard generalPasteboard].string = json;
+                if (@available(iOS 10.0, *)) {
+                    [[[UINotificationFeedbackGenerator alloc] init] notificationOccurred:UINotificationFeedbackTypeSuccess];
+                }
+                ktp_showSimpleToast(win, @"설정을 클립보드에 복사했습니다", NO);
+            } else {
+                ktp_showSimpleToast(win, @"설정 백업 실패", YES);
+            }
+            return;
+        }
+        NSString *clip = [UIPasteboard generalPasteboard].string;
+        if ([[KTPSettings shared] importJSONString:clip]) {
+            if (@available(iOS 10.0, *)) {
+                [[[UINotificationFeedbackGenerator alloc] init] notificationOccurred:UINotificationFeedbackTypeSuccess];
+            }
+            ktp_showSimpleToast(win, @"설정을 불러왔습니다", NO);
+            [self.tableView reloadData];
+        } else {
+            if (@available(iOS 10.0, *)) {
+                [[[UINotificationFeedbackGenerator alloc] init] notificationOccurred:UINotificationFeedbackTypeError];
+            }
+            ktp_showSimpleToast(win, @"클립보드에 올바른 설정 데이터가 없습니다", YES);
+        }
+        return;
+    }
+    if (indexPath.section == 2 && indexPath.row == 0) {
         [[KTPSettings shared] resetDefaults];
         [self.tableView reloadData];
     }
@@ -3096,8 +3502,42 @@ static BOOL ktp_isExternalSafariURL(NSURL *url) {
     return YES;
 }
 
+static NSURL *ktp_cleanTrackingURL(NSURL *url) {
+    if (!url) return nil;
+    NSURLComponents *comp = [NSURLComponents componentsWithURL:url resolvingAgainstBaseURL:NO];
+    if (!comp || comp.queryItems.count == 0) return url;
+
+    static NSSet<NSString *> *badParams = nil;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        badParams = [NSSet setWithArray:@[
+            @"fbclid", @"gclid", @"dclid", @"msclkid", @"yclid",
+            @"mc_cid", @"mc_eid", @"igshid", @"igsh", @"si", @"spm",
+            @"ref_src", @"ref_url", @"mkt_tok", @"fb_action_ids",
+            @"fb_action_types", @"fb_source", @"ncid", @"srsltid",
+        ]];
+    });
+
+    NSMutableArray<NSURLQueryItem *> *kept = [NSMutableArray array];
+    BOOL removedAny = NO;
+    for (NSURLQueryItem *item in comp.queryItems) {
+        NSString *lower = item.name.lowercaseString;
+        if ([lower hasPrefix:@"utm_"] || [badParams containsObject:lower]) {
+            removedAny = YES;
+        } else {
+            [kept addObject:item];
+        }
+    }
+    if (!removedAny) return url;
+    comp.queryItems = (kept.count > 0) ? kept : nil;
+    return comp.URL ?: url;
+}
+
 static void ktp_openInSafariIfNeeded(NSURL *url) {
     if (!url) return;
+    if ([KTPSettings shared].cleanLinkTracking) {
+        url = ktp_cleanTrackingURL(url);
+    }
     NSString *abs = url.absoluteString;
     CFTimeInterval now = CACurrentMediaTime();
     if (gKTPLastSafariURL && [gKTPLastSafariURL isEqualToString:abs] && (now - gKTPLastSafariTime) < 1.0) {
@@ -3329,6 +3769,76 @@ static BOOL ktp_isInsideAlertOrSettings(UIView *view) {
 
 @end
 
+#pragma mark - Keyboard Dismiss on Scroll & AVPlayer Controls
+
+static const void *kKTPPlayerAutoMutedKey = &kKTPPlayerAutoMutedKey;
+
+static void ktp_applyVideoAutoMute(AVPlayer *player) {
+    if (!player || ![KTPSettings shared].muteVideosByDefault) return;
+    if (objc_getAssociatedObject(player, kKTPPlayerAutoMutedKey)) return;
+    AVPlayerItem *item = player.currentItem;
+    if (!item) return;
+
+    BOOL hasVideo = NO;
+    if (item.presentationSize.width > 0 && item.presentationSize.height > 0) {
+        hasVideo = YES;
+    } else if (item.asset) {
+        AVAsset *asset = item.asset;
+        if ([asset statusOfValueForKey:@"tracks" error:nil] == AVKeyValueStatusLoaded) {
+            hasVideo = ([asset tracksWithMediaType:AVMediaTypeVideo].count > 0);
+        }
+    }
+    if (hasVideo) {
+        objc_setAssociatedObject(player, kKTPPlayerAutoMutedKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        player.muted = YES;
+    }
+}
+
+@implementation UITableView (KaTalkPlusKeyboard)
+
+- (void)ktp_kb_didMoveToWindow {
+    [self ktp_kb_didMoveToWindow];
+    if (self.window && [KTPSettings shared].dismissKeyboardOnScroll &&
+        self.keyboardDismissMode == UIScrollViewKeyboardDismissModeNone) {
+        self.keyboardDismissMode = UIScrollViewKeyboardDismissModeInteractive;
+    }
+}
+
+@end
+
+@implementation AVPlayer (KaTalkPlusMedia)
+
+- (void)ktp_play {
+    ktp_applyVideoAutoMute(self);
+    [self ktp_play];
+    float targetRate = [KTPSettings shared].playbackRate;
+    if (targetRate > 1.001f) {
+        [self ktp_setRate:targetRate];
+    }
+}
+
+- (void)ktp_playImmediatelyAtRate:(float)rate {
+    ktp_applyVideoAutoMute(self);
+    float targetRate = [KTPSettings shared].playbackRate;
+    if (targetRate > 1.001f && fabsf(rate - 1.0f) < 0.01f) {
+        rate = targetRate;
+    }
+    [self ktp_playImmediatelyAtRate:rate];
+}
+
+- (void)ktp_setRate:(float)rate {
+    if (rate > 0.0f) {
+        ktp_applyVideoAutoMute(self);
+    }
+    float targetRate = [KTPSettings shared].playbackRate;
+    if (targetRate > 1.001f && fabsf(rate - 1.0f) < 0.01f) {
+        rate = targetRate;
+    }
+    [self ktp_setRate:rate];
+}
+
+@end
+
 static void ktp_swizzle(Class cls, SEL origSel, SEL swizSel) {
     Method orig = class_getInstanceMethod(cls, origSel);
     Method swiz = class_getInstanceMethod(cls, swizSel);
@@ -3480,6 +3990,13 @@ static void ktp_init(void) {
         ktp_swizzle([CXCallController class],
                     @selector(requestTransaction:completion:),
                     @selector(ktp_requestTransaction:completion:));
+        ktp_swizzle([UITableView class],
+                    @selector(didMoveToWindow),
+                    @selector(ktp_kb_didMoveToWindow));
+        Class avCls = [AVPlayer class];
+        ktp_swizzle(avCls, @selector(play), @selector(ktp_play));
+        ktp_swizzle(avCls, @selector(playImmediatelyAtRate:), @selector(ktp_playImmediatelyAtRate:));
+        ktp_swizzle(avCls, @selector(setRate:), @selector(ktp_setRate:));
         ktp_blockSubTabToggle();
         ktp_installAutoExpandOpenChats();
         [[KTPMediaSaver shared] start];
