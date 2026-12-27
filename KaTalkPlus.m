@@ -9,6 +9,7 @@
 #import <WebKit/WebKit.h>
 #import <SafariServices/SafariServices.h>
 #import <CallKit/CallKit.h>
+#import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 #import <objc/runtime.h>
 #import <objc/message.h>
 
@@ -877,8 +878,10 @@ typedef NS_ENUM(NSInteger, KTPSettingsPage) {
 
 @end
 
-@interface KTPSettingsViewController : UITableViewController
+@interface KTPSettingsViewController : UITableViewController <UIDocumentPickerDelegate>
 @property (nonatomic, copy) NSString *cacheSizeText;
+@property (nonatomic, assign) BOOL isImportingBackup;
+@property (nonatomic, copy) NSString *tempExportPath;
 @end
 
 @implementation KTPSettingsViewController
@@ -989,7 +992,7 @@ typedef NS_ENUM(NSInteger, KTPSettingsPage) {
             return cell;
         }
         UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
-        cell.textLabel.text = (indexPath.row == 1) ? @"설정 백업 (클립보드 복사)" : @"설정 불러오기 (클립보드)";
+        cell.textLabel.text = (indexPath.row == 1) ? @"설정 백업 (파일로 저장)" : @"설정 불러오기 (파일 선택)";
         cell.textLabel.font = [UIFont systemFontOfSize:15 weight:UIFontWeightRegular];
         if (@available(iOS 13.0, *)) {
             cell.textLabel.textColor = [UIColor systemBlueColor];
@@ -1045,35 +1048,83 @@ typedef NS_ENUM(NSInteger, KTPSettingsPage) {
         }
         if (indexPath.row == 1) {
             NSString *json = [[KTPSettings shared] exportJSONString];
-            if (json.length > 0) {
-                [UIPasteboard generalPasteboard].string = json;
-                if (@available(iOS 10.0, *)) {
-                    [[[UINotificationFeedbackGenerator alloc] init] notificationOccurred:UINotificationFeedbackTypeSuccess];
+            NSData *data = [json dataUsingEncoding:NSUTF8StringEncoding];
+            if (data.length > 0) {
+                NSString *tmpPath = [NSTemporaryDirectory() stringByAppendingPathComponent:@"KaTalkPlus-Settings.json"];
+                NSError *writeErr = nil;
+                if ([data writeToFile:tmpPath options:NSDataWritingAtomic error:&writeErr]) {
+                    self.isImportingBackup = NO;
+                    self.tempExportPath = tmpPath;
+                    UIDocumentPickerViewController *picker =
+                        [[UIDocumentPickerViewController alloc] initForExportingURLs:@[[NSURL fileURLWithPath:tmpPath]]
+                                                                              asCopy:YES];
+                    picker.delegate = self;
+                    [self presentViewController:picker animated:YES completion:nil];
+                } else {
+                    ktp_showSimpleToast(win, @"설정 백업 실패", YES);
                 }
-                ktp_showSimpleToast(win, @"설정을 클립보드에 복사했습니다", NO);
             } else {
                 ktp_showSimpleToast(win, @"설정 백업 실패", YES);
             }
             return;
         }
-        NSString *clip = [UIPasteboard generalPasteboard].string;
-        if ([[KTPSettings shared] importJSONString:clip]) {
-            if (@available(iOS 10.0, *)) {
-                [[[UINotificationFeedbackGenerator alloc] init] notificationOccurred:UINotificationFeedbackTypeSuccess];
-            }
-            ktp_showSimpleToast(win, @"설정을 불러왔습니다", NO);
-            [self.tableView reloadData];
-        } else {
-            if (@available(iOS 10.0, *)) {
-                [[[UINotificationFeedbackGenerator alloc] init] notificationOccurred:UINotificationFeedbackTypeError];
-            }
-            ktp_showSimpleToast(win, @"클립보드에 올바른 설정 데이터가 없습니다", YES);
-        }
+        self.isImportingBackup = YES;
+        UIDocumentPickerViewController *picker =
+            [[UIDocumentPickerViewController alloc] initForOpeningContentTypes:@[UTTypeJSON, UTTypePlainText]
+                                                                        asCopy:YES];
+        picker.delegate = self;
+        picker.allowsMultipleSelection = NO;
+        [self presentViewController:picker animated:YES completion:nil];
         return;
     }
     if (indexPath.section == 2 && indexPath.row == 0) {
         [[KTPSettings shared] resetDefaults];
         [self.tableView reloadData];
+    }
+}
+
+- (void)cleanupTempExportFile {
+    if (self.tempExportPath.length > 0) {
+        [[NSFileManager defaultManager] removeItemAtPath:self.tempExportPath error:nil];
+        self.tempExportPath = nil;
+    }
+}
+
+- (void)documentPicker:(UIDocumentPickerViewController *)controller didPickDocumentsAtURLs:(NSArray<NSURL *> *)urls {
+    UIWindow *win = self.view.window;
+    if (!self.isImportingBackup) {
+        [self cleanupTempExportFile];
+        if (@available(iOS 10.0, *)) {
+            [[[UINotificationFeedbackGenerator alloc] init] notificationOccurred:UINotificationFeedbackTypeSuccess];
+        }
+        ktp_showSimpleToast(win, @"설정 파일을 저장했습니다", NO);
+        return;
+    }
+    NSURL *url = urls.firstObject;
+    if (!url) return;
+    BOOL accessing = [url startAccessingSecurityScopedResource];
+    NSError *readErr = nil;
+    NSString *text = [NSString stringWithContentsOfURL:url encoding:NSUTF8StringEncoding error:&readErr];
+    if (accessing) {
+        [url stopAccessingSecurityScopedResource];
+    }
+    if (text.length > 0 && [[KTPSettings shared] importJSONString:text]) {
+        if (@available(iOS 10.0, *)) {
+            [[[UINotificationFeedbackGenerator alloc] init] notificationOccurred:UINotificationFeedbackTypeSuccess];
+        }
+        ktp_showSimpleToast(win, @"설정을 불러왔습니다", NO);
+        [self.tableView reloadData];
+    } else {
+        if (@available(iOS 10.0, *)) {
+            [[[UINotificationFeedbackGenerator alloc] init] notificationOccurred:UINotificationFeedbackTypeError];
+        }
+        ktp_showSimpleToast(win, @"올바른 설정 파일이 아닙니다", YES);
+    }
+}
+
+- (void)documentPickerWasCancelled:(UIDocumentPickerViewController *)controller {
+    if (!self.isImportingBackup) {
+        [self cleanupTempExportFile];
     }
 }
 
