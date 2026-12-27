@@ -40,6 +40,7 @@ jobs:
             -framework WebKit \
             -framework SafariServices \
             -framework CallKit \
+            -framework UniformTypeIdentifiers \
             -o KaTalkPlus.dylib \
             KaTalkPlus.m MultiKaTalkFix.m AdBlock.c KeepDeleted.c HideTyping.c fishhook.c
           file KaTalkPlus.dylib
