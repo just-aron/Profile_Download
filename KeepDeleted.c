@@ -35,23 +35,45 @@ static int (*db_busy)(void *stmt);
 static void *(*db_handle)(void *stmt);
 static int (*db_prepare)(void *db, const char *sql, int n, void **stmt, const char **tail);
 static const unsigned char *(*db_column_text)(void *stmt, int col);
+static long long (*db_column_int64)(void *stmt, int col);
 static int (*db_finalize)(void *stmt);
 static int (*db_exec)(void *db, const char *sql, void *cb, void *arg, char **err);
+
+extern void ktp_registerDeletedMediaTime(long long sentAt);
+extern void ktp_styleDeletedChatTable(id table);
 
 // Builds one trigger for every message table of this database.
 static const char *const BUILD_TRIGGERS =
     "SELECT group_concat('CREATE TEMP TRIGGER IF NOT EXISTS \"ktp_keep_'||name||'\" "
     "AFTER UPDATE ON \"'||name||'\" WHEN (NEW.\"type\" & 16384) <> 0 BEGIN "
     "UPDATE \"'||name||'\" SET \"type\" = NEW.\"type\" & ~16384, \"message\" = "
-    "CASE WHEN (NEW.\"type\" & ~16384) IN (1, 26) AND NEW.\"message\" NOT LIKE ''[삭제됨]%'' "
+    "CASE WHEN (NEW.\"type\" & ~16384) IN (1, 2, 3, 26, 27) AND NEW.\"message\" NOT LIKE ''[삭제됨]%'' "
     "THEN ''[삭제됨] '' || NEW.\"message\" ELSE NEW.\"message\" END "
-    "WHERE rowid = NEW.rowid; END;', ' ') "
+    "WHERE rowid = NEW.rowid; ' || "
+    "CASE WHEN EXISTS (SELECT 1 FROM pragma_table_info(m.name) WHERE name = 'sentAt') "
+    "THEN 'INSERT OR IGNORE INTO temp.\"ktp_deleted_media\"(\"sentAt\",\"mtype\") "
+    "SELECT NEW.\"sentAt\",(NEW.\"type\" & ~16384) WHERE (NEW.\"type\" & ~16384) IN (2, 3, 27); ' "
+    "ELSE '' END || 'END;', ' ') "
     "FROM sqlite_master AS m WHERE type = 'table' AND name LIKE '%Message' "
     "AND name NOT LIKE '%Sending%' "
     "AND EXISTS (SELECT 1 FROM pragma_table_info(m.name) WHERE name = 'type') "
     "AND EXISTS (SELECT 1 FROM pragma_table_info(m.name) WHERE name = 'message')";
 
+static void load_deleted_media(void *db) {
+    if (!db || !db_exec || !db_prepare || !db_column_int64 || !db_finalize) return;
+    db_exec(db, "CREATE TEMP TABLE IF NOT EXISTS \"ktp_deleted_media\"(\"sentAt\" INTEGER PRIMARY KEY, \"mtype\" INTEGER);", 0, 0, 0);
+    void *stmt = 0;
+    if (db_prepare(db, "SELECT \"sentAt\" FROM temp.\"ktp_deleted_media\" ORDER BY \"sentAt\" DESC LIMIT 300", -1, &stmt, 0) != 0 || !stmt) return;
+    while (real_step(stmt) == 100) {
+        long long sentAt = db_column_int64(stmt, 0);
+        if (sentAt > 0) ktp_registerDeletedMediaTime(sentAt);
+    }
+    db_finalize(stmt);
+}
+
 static void arm(void *db) {
+    if (!db) return;
+    load_deleted_media(db);
     void *stmt = 0;
     if (db_prepare(db, BUILD_TRIGGERS, -1, &stmt, 0) != 0 || !stmt) return;
     if (real_step(stmt) == 100) { // SQLITE_ROW
@@ -64,12 +86,23 @@ static void arm(void *db) {
 // Run before every write to a message table, so the triggers are in place
 // (a rolled back transaction would have removed them).
 static int keep_step(void *stmt) {
+    int is_msg_write = 0;
+    int is_msg_update = 0;
+    void *db = 0;
     if (stmt && !db_busy(stmt)) {
         const char *sql = db_sql(stmt);
-        if (sql && (sql[0] == 'U' || sql[0] == 'I') && strstr(sql, "Message"))
-            arm(db_handle(stmt));
+        if (sql && (sql[0] == 'U' || sql[0] == 'I') && strstr(sql, "Message")) {
+            db = db_handle(stmt);
+            is_msg_write = 1;
+            is_msg_update = (sql[0] == 'U');
+            arm(db);
+        }
     }
-    return real_step(stmt);
+    int rc = real_step(stmt);
+    if (is_msg_write && is_msg_update && db && (rc == 100 || rc == 101)) {
+        load_deleted_media(db);
+    }
+    return rc;
 }
 
 static int ends_with(const char *s, const char *suffix) {
@@ -122,9 +155,10 @@ static void hook_sqlcipher(void) {
     *(void **)&db_handle = dlsym(lib, "sqlite3_db_handle");
     *(void **)&db_prepare = dlsym(lib, "sqlite3_prepare_v2");
     *(void **)&db_column_text = dlsym(lib, "sqlite3_column_text");
+    *(void **)&db_column_int64 = dlsym(lib, "sqlite3_column_int64");
     *(void **)&db_finalize = dlsym(lib, "sqlite3_finalize");
     *(void **)&db_exec = dlsym(lib, "sqlite3_exec");
-    if (!real_step || !db_sql || !db_busy || !db_handle || !db_prepare || !db_column_text || !db_finalize || !db_exec) return;
+    if (!real_step || !db_sql || !db_busy || !db_handle || !db_prepare || !db_column_text || !db_column_int64 || !db_finalize || !db_exec) return;
 
     // Only the two modules that call SQLCipher: GRDB and the app itself.
     for (unsigned int i = 0; i < _dyld_image_count(); i++) {
@@ -156,38 +190,11 @@ const char *method_getTypeEncoding(Method m);
 IMP class_replaceMethod(Class c, SEL s, IMP imp, const char *types);
 const char *object_getClassName(id obj);
 
-#define DIM_ALPHA 0.5
 static void (*original_layout)(id table, SEL cmd);
-
-static id send_id(id o, const char *s) { return ((id (*)(id, SEL))objc_msgSend)(o, sel_registerName(s)); }
-static long send_long(id o, const char *s) { return ((long (*)(id, SEL))objc_msgSend)(o, sel_registerName(s)); }
-static id item(id array, long i) {
-    return ((id (*)(id, SEL, long))objc_msgSend)(array, sel_registerName("objectAtIndex:"), i);
-}
-
-// Whether a message text label under this view starts with the deleted mark.
-static int has_mark(id view, int depth) {
-    if (strcmp(object_getClassName(view), "TalkSharedBase.StyledLabel") == 0) {
-        id text = send_id(view, "accessibilityLabel");
-        id mark = ((id (*)(id, SEL, const char *))objc_msgSend)((id)objc_getClass("NSString"),
-                      sel_registerName("stringWithUTF8String:"), "[삭제됨]");
-        return text && ((signed char (*)(id, SEL, id))objc_msgSend)(text, sel_registerName("hasPrefix:"), mark);
-    }
-    if (depth >= 8) return 0;
-    id subviews = send_id(view, "subviews");
-    for (long i = 0, n = send_long(subviews, "count"); i < n; i++)
-        if (has_mark(item(subviews, i), depth + 1)) return 1;
-    return 0;
-}
 
 static void layout_and_dim(id table, SEL cmd) {
     original_layout(table, cmd);
-    id cells = send_id(table, "visibleCells");
-    for (long i = 0, n = send_long(cells, "count"); i < n; i++) {
-        id content = send_id(item(cells, i), "contentView");
-        ((void (*)(id, SEL, double))objc_msgSend)(content, sel_registerName("setAlpha:"),
-                                                  has_mark(content, 0) ? DIM_ALPHA : 1.0);
-    }
+    ktp_styleDeletedChatTable(table);
 }
 
 static void dim_deleted(void) {

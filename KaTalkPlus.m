@@ -2573,6 +2573,172 @@ static void ktp_beginPopToRootTransition(UINavigationController *nav, BOOL anima
 
 @end
 
+#pragma mark - Deleted Message & Media Styling (called by KeepDeleted.c)
+
+static const void *kKTPDimmedMediaViewKey = &kKTPDimmedMediaViewKey;
+static const NSInteger kKTPDeletedBadgeTag = 90412;
+static NSMutableSet<NSString *> *gKTPDeletedMediaTimeStrings = nil;
+
+void ktp_registerDeletedMediaTime(long long sentAt) {
+    if (sentAt <= 0) return;
+    double ts = (sentAt > 100000000000LL) ? ((double)sentAt / 1000.0) : (double)sentAt;
+    NSDate *date = [NSDate dateWithTimeIntervalSince1970:ts];
+
+    dispatch_async(dispatch_get_main_queue(), ^{
+        if (!gKTPDeletedMediaTimeStrings) {
+            gKTPDeletedMediaTimeStrings = [NSMutableSet set];
+        }
+        NSDateFormatter *df = [[NSDateFormatter alloc] init];
+        df.locale = [NSLocale localeWithLocaleIdentifier:@"ko_KR"];
+        df.timeZone = [NSTimeZone localTimeZone];
+
+        df.dateFormat = @"a h:mm";
+        NSString *s1 = [df stringFromDate:date];
+        if (s1.length > 0) [gKTPDeletedMediaTimeStrings addObject:s1];
+
+        df.dateFormat = @"HH:mm";
+        NSString *s2 = [df stringFromDate:date];
+        if (s2.length > 0) [gKTPDeletedMediaTimeStrings addObject:s2];
+
+        df.dateFormat = @"H:mm";
+        NSString *s3 = [df stringFromDate:date];
+        if (s3.length > 0) [gKTPDeletedMediaTimeStrings addObject:s3];
+    });
+}
+
+static BOOL ktp_styledLabelHasDeletedPrefix(UIView *view, int depth) {
+    if (!view || depth >= 8) return NO;
+    const char *clsName = object_getClassName(view);
+    if (clsName && strcmp(clsName, "TalkSharedBase.StyledLabel") == 0) {
+        NSString *text = view.accessibilityLabel;
+        if (text && [text hasPrefix:@"[삭제됨]"]) return YES;
+    }
+    for (UIView *sub in view.subviews) {
+        if (ktp_styledLabelHasDeletedPrefix(sub, depth + 1)) return YES;
+    }
+    return NO;
+}
+
+static BOOL ktp_viewTreeHasDeletedMediaSignal(UIView *view, int depth) {
+    if (!view || depth >= 10) return NO;
+
+    NSString *acc = view.accessibilityLabel;
+    if (acc.length > 0) {
+        if ([acc rangeOfString:@"[삭제됨]"].location != NSNotFound) return YES;
+        if (gKTPDeletedMediaTimeStrings.count > 0) {
+            NSString *trimmed = [acc stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+            if (trimmed.length > 0 && [gKTPDeletedMediaTimeStrings containsObject:trimmed]) {
+                return YES;
+            }
+        }
+    }
+
+    if ([view isKindOfClass:[UILabel class]]) {
+        NSString *txt = ((UILabel *)view).text;
+        if (txt.length > 0) {
+            if ([txt rangeOfString:@"[삭제됨]"].location != NSNotFound) return YES;
+            if (gKTPDeletedMediaTimeStrings.count > 0) {
+                NSString *trimmed = [txt stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+                if (trimmed.length > 0 && [gKTPDeletedMediaTimeStrings containsObject:trimmed]) {
+                    return YES;
+                }
+            }
+        }
+    }
+
+    for (UIView *sub in view.subviews) {
+        if (sub.tag == kKTPDeletedBadgeTag) continue;
+        if (ktp_viewTreeHasDeletedMediaSignal(sub, depth + 1)) return YES;
+    }
+    return NO;
+}
+
+static void ktp_findLargestMediaImageView(UIView *root,
+                                          UIView *coordView,
+                                          UIImageView **outView,
+                                          CGFloat *outArea,
+                                          int depth) {
+    if (!root || root.hidden || depth >= 10) return;
+    if ([root isKindOfClass:[UIImageView class]]) {
+        UIImageView *iv = (UIImageView *)root;
+        CGRect r = [iv convertRect:iv.bounds toView:coordView];
+        if (r.size.width >= 70.0 && r.size.height >= 70.0) {
+            CGFloat area = r.size.width * r.size.height;
+            if (area > *outArea) {
+                *outArea = area;
+                *outView = iv;
+            }
+        }
+    }
+    for (UIView *sub in root.subviews) {
+        if (sub.tag == kKTPDeletedBadgeTag) continue;
+        ktp_findLargestMediaImageView(sub, coordView, outView, outArea, depth + 1);
+    }
+}
+
+void ktp_styleDeletedChatTable(UITableView *table) {
+    if (!table || ![table isKindOfClass:[UITableView class]]) return;
+
+    NSArray<UITableViewCell *> *cells = table.visibleCells;
+    for (UITableViewCell *cell in cells) {
+        UIView *content = cell.contentView;
+        if (!content) continue;
+
+        // Restore any previously dimmed media view on reused cells.
+        UIView *prevMedia = objc_getAssociatedObject(cell, kKTPDimmedMediaViewKey);
+        if (prevMedia) {
+            prevMedia.alpha = 1.0;
+            objc_setAssociatedObject(cell, kKTPDimmedMediaViewKey, nil, OBJC_ASSOCIATION_ASSIGN);
+        }
+
+        UILabel *badge = (UILabel *)[content viewWithTag:kKTPDeletedBadgeTag];
+
+        // Text deleted messages keep their original full-cell dimming.
+        if (ktp_styledLabelHasDeletedPrefix(content, 0)) {
+            content.alpha = 0.5;
+            if (badge) badge.hidden = YES;
+            continue;
+        }
+
+        UIImageView *mediaView = nil;
+        CGFloat bestArea = 0.0;
+        ktp_findLargestMediaImageView(content, content, &mediaView, &bestArea, 0);
+
+        BOOL isDeletedMedia = NO;
+        if (mediaView) {
+            isDeletedMedia = ktp_viewTreeHasDeletedMediaSignal(content, 0);
+        }
+
+        if (isDeletedMedia && mediaView) {
+            content.alpha = 1.0;
+            mediaView.alpha = 0.60;
+            objc_setAssociatedObject(cell, kKTPDimmedMediaViewKey, mediaView, OBJC_ASSOCIATION_ASSIGN);
+
+            if (!badge) {
+                badge = [[UILabel alloc] initWithFrame:CGRectZero];
+                badge.tag = kKTPDeletedBadgeTag;
+                badge.text = @"삭제됨";
+                badge.textColor = [UIColor whiteColor];
+                badge.font = [UIFont systemFontOfSize:11.0 weight:UIFontWeightBold];
+                badge.textAlignment = NSTextAlignmentCenter;
+                badge.backgroundColor = [UIColor colorWithWhite:0.0 alpha:0.72];
+                badge.layer.cornerRadius = 10.0;
+                badge.clipsToBounds = YES;
+                badge.userInteractionEnabled = NO;
+                [content addSubview:badge];
+            }
+
+            CGRect mediaRect = [mediaView convertRect:mediaView.bounds toView:content];
+            badge.frame = CGRectMake(mediaRect.origin.x + 8.0, mediaRect.origin.y + 8.0, 46.0, 20.0);
+            badge.hidden = NO;
+            [content bringSubviewToFront:badge];
+        } else {
+            content.alpha = 1.0;
+            if (badge) badge.hidden = YES;
+        }
+    }
+}
+
 #pragma mark - Entry Point
 
 // Scroll any visible page-sized list away from its top back to the top.
