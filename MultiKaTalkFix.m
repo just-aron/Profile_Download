@@ -215,6 +215,15 @@ static OSStatus hook_SecItemDelete(CFDictionaryRef query) {
     return status;
 }
 
+static BOOL mkf_dirHasLegacyNonGroupEntries(NSFileManager *fm, NSString *basePath) {
+    NSArray<NSString *> *entries = [fm contentsOfDirectoryAtPath:basePath error:nil];
+    for (NSString *entry in entries) {
+        if ([entry hasPrefix:@"."] || [entry hasPrefix:@"group."]) continue;
+        return YES;
+    }
+    return NO;
+}
+
 @implementation NSFileManager (MKFAppGroup)
 
 - (NSURL *)mkf_containerURLForSecurityApplicationGroupIdentifier:(NSString *)groupIdentifier {
@@ -225,14 +234,17 @@ static OSStatus hook_SecItemDelete(CFDictionaryRef query) {
     NSString *sanitized = [[groupIdentifier stringByReplacingOccurrencesOfString:@"/" withString:@"_"]
                            stringByReplacingOccurrencesOfString:@".." withString:@"_"];
     NSString *base = [NSHomeDirectory() stringByAppendingPathComponent:@"Documents/FakeGroupContainers"];
-    NSString *targetPath = [base stringByAppendingPathComponent:sanitized];
+    BOOL useLegacyRoot = mkf_dirHasLegacyNonGroupEntries(self, base);
+    NSString *targetPath = useLegacyRoot ? base : [base stringByAppendingPathComponent:sanitized];
     NSURL *targetURL = [NSURL fileURLWithPath:targetPath isDirectory:YES];
 
-    NSURL *origURL = [self mkf_containerURLForSecurityApplicationGroupIdentifier:groupIdentifier];
-    if (origURL.path.length > 0 &&
-        ![self fileExistsAtPath:targetPath] &&
-        [self isWritableFileAtPath:origURL.path]) {
-        return origURL;
+    if (!useLegacyRoot) {
+        NSURL *origURL = [self mkf_containerURLForSecurityApplicationGroupIdentifier:groupIdentifier];
+        if (origURL.path.length > 0 &&
+            ![self fileExistsAtPath:targetPath] &&
+            [self isWritableFileAtPath:origURL.path]) {
+            return origURL;
+        }
     }
 
     if (![self fileExistsAtPath:targetPath]) {
