@@ -238,15 +238,6 @@ static BOOL mkf_dirHasLegacyNonGroupEntries(NSFileManager *fm, NSString *basePat
     NSString *targetPath = useLegacyRoot ? base : [base stringByAppendingPathComponent:sanitized];
     NSURL *targetURL = [NSURL fileURLWithPath:targetPath isDirectory:YES];
 
-    if (!useLegacyRoot) {
-        NSURL *origURL = [self mkf_containerURLForSecurityApplicationGroupIdentifier:groupIdentifier];
-        if (origURL.path.length > 0 &&
-            ![self fileExistsAtPath:targetPath] &&
-            [self isWritableFileAtPath:origURL.path]) {
-            return origURL;
-        }
-    }
-
     if (![self fileExistsAtPath:targetPath]) {
         [self createDirectoryAtURL:targetURL withIntermediateDirectories:YES attributes:nil error:nil];
     }
