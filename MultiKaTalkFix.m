@@ -66,8 +66,9 @@ static NSString *resolveCurrentAccessGroup(void) {
     if (resolved.length > 0) {
         gAppKeychainAccessGroup = resolved;
     }
+    NSString *ret = gAppKeychainAccessGroup;
     pthread_mutex_unlock(&gAccessGroupLock);
-    return gAppKeychainAccessGroup;
+    return ret;
 }
 
 static NSString *mkf_rewriteStaleFakeGroupString(NSString *str, NSString *currentHome) {
