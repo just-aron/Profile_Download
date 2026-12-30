@@ -28,6 +28,7 @@ static NSString * const kKTPKeyShowTabShopping = @"ktp_tab_show_shopping";
 static NSString * const kKTPKeyShowTabMore = @"ktp_tab_show_more";
 static NSString * const kKTPKeyAdBlockEnabled = @"ktp_adblock_enabled"; // also read by AdBlock.c
 static NSString * const kKTPKeyKeepDeleted = @"ktp_keep_deleted";      // also read by KeepDeleted.c
+static NSString * const kKTPKeyKeepEdited = @"ktp_keep_edited";        // also read by KeepDeleted.c
 static NSString * const kKTPKeyBlockNewsTab = @"ktp_block_news_tab";
 static NSString * const kKTPKeyBlockShortformTab = @"ktp_block_shortform_tab";
 static NSString * const kKTPKeyBlockMoreSubTabs = @"ktp_block_more_subtabs";
@@ -114,6 +115,7 @@ static NSArray<UIWindow *> *ktp_allWindows(void) {
 @property (nonatomic, assign) BOOL showTabMore;
 @property (nonatomic, assign) BOOL adBlockEnabled;
 @property (nonatomic, assign) BOOL keepDeleted;
+@property (nonatomic, assign) BOOL keepEdited;
 @property (nonatomic, assign) BOOL blockNewsTab;
 @property (nonatomic, assign) BOOL blockShortformTab;
 @property (nonatomic, assign) BOOL blockMoreSubTabs;
@@ -163,6 +165,7 @@ static NSArray<UIWindow *> *ktp_allWindows(void) {
             kKTPKeyAdBlockEnabled: @NO,
             kKTPKeyHideCommunity: @NO,
             kKTPKeyKeepDeleted: @NO,
+            kKTPKeyKeepEdited: @NO,
             kKTPKeyBlockNewsTab: @NO,
             kKTPKeyBlockShortformTab: @NO,
             kKTPKeyBlockMoreSubTabs: @NO,
@@ -324,6 +327,14 @@ static NSArray<UIWindow *> *ktp_allWindows(void) {
     [[NSUserDefaults standardUserDefaults] synchronize];
 }
 
+- (BOOL)keepEdited {
+    return [[NSUserDefaults standardUserDefaults] boolForKey:kKTPKeyKeepEdited];
+}
+- (void)setKeepEdited:(BOOL)val {
+    [[NSUserDefaults standardUserDefaults] setBool:val forKey:kKTPKeyKeepEdited];
+    [[NSUserDefaults standardUserDefaults] synchronize];
+}
+
 - (BOOL)hideCommunity {
     return [[NSUserDefaults standardUserDefaults] boolForKey:kKTPKeyHideCommunity];
 }
@@ -410,6 +421,7 @@ static NSArray<UIWindow *> *ktp_allWindows(void) {
         kKTPKeyAdBlockEnabled,
         kKTPKeyHideCommunity,
         kKTPKeyKeepDeleted,
+        kKTPKeyKeepEdited,
         kKTPKeyBlockNewsTab,
         kKTPKeyBlockShortformTab,
         kKTPKeyBlockMoreSubTabs,
@@ -485,6 +497,7 @@ static NSArray<UIWindow *> *ktp_allWindows(void) {
     [ud setBool:NO forKey:kKTPKeyAdBlockEnabled];
     [ud setBool:NO forKey:kKTPKeyHideCommunity];
     [ud setBool:NO forKey:kKTPKeyKeepDeleted];
+    [ud setBool:NO forKey:kKTPKeyKeepEdited];
     [ud setBool:NO forKey:kKTPKeyBlockNewsTab];
     [ud setBool:NO forKey:kKTPKeyBlockShortformTab];
     [ud setBool:NO forKey:kKTPKeyBlockMoreSubTabs];
@@ -696,7 +709,7 @@ typedef NS_ENUM(NSInteger, KTPSettingsPage) {
             if (section == 1) return 5;
             return 3;
         case KTPSettingsPageChat:
-            if (section == 0) return 4;
+            if (section == 0) return 5;
             if (section == 1) return 3;
             return 2;
         case KTPSettingsPageHomeFeed:
@@ -737,7 +750,7 @@ typedef NS_ENUM(NSInteger, KTPSettingsPage) {
             return nil;
         case KTPSettingsPageChat: {
             if (section == 0) {
-                NSString *text = @"'삭제된 메시지 보기', '입력 중 표시 숨기기'는 앱을 완전히 종료했다가 다시 실행해야 적용되며, 나머지 옵션은 바로 적용됩니다.";
+                NSString *text = @"'삭제된 메시지 보기', '수정 전 메시지 보기', '입력 중 표시 숨기기'는 앱을 완전히 종료했다가 다시 실행해야 적용되며, 나머지 옵션은 바로 적용됩니다.";
                 return [text stringByAppendingFormat:@"\n입력 중 숨기기: %@ (막은 입력 신호 %d회)",
                         ktp_typing_hooked ? @"적용됨" : @"적용 안 됨", ktp_typing_blocked];
             }
@@ -811,8 +824,9 @@ typedef NS_ENUM(NSInteger, KTPSettingsPage) {
         if (indexPath.section == 0) {
             switch (indexPath.row) {
                 case 0: return [self makeSwitchCellWithTitle:@"삭제된 메시지 보기" on:s.keepDeleted tag:402];
-                case 1: return [self makeSwitchCellWithTitle:@"입력 중 표시 숨기기" on:s.hideTyping tag:403];
-                case 2: return [self makeSwitchCellWithTitle:@"스크롤 시 키보드 자동 내리기" on:s.dismissKeyboardOnScroll tag:409];
+                case 1: return [self makeSwitchCellWithTitle:@"수정 전 메시지 보기" on:s.keepEdited tag:412];
+                case 2: return [self makeSwitchCellWithTitle:@"입력 중 표시 숨기기" on:s.hideTyping tag:403];
+                case 3: return [self makeSwitchCellWithTitle:@"스크롤 시 키보드 자동 내리기" on:s.dismissKeyboardOnScroll tag:409];
                 default: return [self makeSwitchCellWithTitle:@"보이스톡·페이스톡 발신 확인" on:s.confirmVoiceCall tag:407];
             }
         }
@@ -864,6 +878,7 @@ typedef NS_ENUM(NSInteger, KTPSettingsPage) {
         case 409: s.dismissKeyboardOnScroll = sender.isOn; break;
         case 410: s.muteVideosByDefault = sender.isOn; break;
         case 411: s.videoSpeedControlEnabled = sender.isOn; break;
+        case 412: s.keepEdited = sender.isOn; break;
         default: break;
     }
 }

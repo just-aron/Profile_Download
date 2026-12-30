@@ -42,6 +42,9 @@ static int (*db_exec)(void *db, const char *sql, void *cb, void *arg, char **err
 extern void ktp_registerDeletedMediaTime(long long sentAt);
 extern void ktp_styleDeletedChatTable(id table);
 
+static int g_keep_deleted = 0;
+static int g_keep_edited = 0;
+
 // Builds one trigger for every message table of this database.
 static const char *const BUILD_TRIGGERS =
     "SELECT group_concat('CREATE TEMP TRIGGER IF NOT EXISTS \"ktp_keep_'||name||'\" "
@@ -59,6 +62,36 @@ static const char *const BUILD_TRIGGERS =
     "AND EXISTS (SELECT 1 FROM pragma_table_info(m.name) WHERE name = 'type') "
     "AND EXISTS (SELECT 1 FROM pragma_table_info(m.name) WHERE name = 'message')";
 
+// Preserves original text when a text/reply message is edited in place.
+static const char *const BUILD_EDIT_TRIGGERS =
+    "SELECT group_concat('CREATE TEMP TRIGGER IF NOT EXISTS \"ktp_edit_'||name||'\" "
+    "AFTER UPDATE OF \"message\" ON \"'||name||'\" "
+    "WHEN (NEW.\"type\" & 16384) = 0 AND (OLD.\"type\" & 16384) = 0 "
+    "AND (NEW.\"type\" & ~16384) IN (1, 26) "
+    "AND OLD.\"message\" IS NOT NULL AND NEW.\"message\" IS NOT NULL "
+    "AND OLD.\"message\" <> '''' AND NEW.\"message\" <> '''' "
+    "AND OLD.\"message\" <> NEW.\"message\" "
+    "AND NEW.\"message\" NOT LIKE ''%\xE2\x80\x8B" "[수정 전]%'' "
+    "AND NEW.\"message\" NOT LIKE ''\xE2\x80\x8B" "[삭제됨]%'' "
+    "BEGIN "
+    "UPDATE \"'||name||'\" SET \"message\" = NEW.\"message\" || char(10) || ''\xE2\x80\x8B" "[수정 전] '' || OLD.\"message\" "
+    "WHERE rowid = NEW.rowid; END;', ' ') "
+    "FROM sqlite_master AS m WHERE type = 'table' AND name LIKE '%Message' "
+    "AND name NOT LIKE '%Sending%' "
+    "AND EXISTS (SELECT 1 FROM pragma_table_info(m.name) WHERE name = 'type') "
+    "AND EXISTS (SELECT 1 FROM pragma_table_info(m.name) WHERE name = 'message')";
+
+static void exec_trigger_builder(void *db, const char *builder_sql) {
+    if (!db || !builder_sql) return;
+    void *stmt = 0;
+    if (db_prepare(db, builder_sql, -1, &stmt, 0) != 0 || !stmt) return;
+    if (real_step(stmt) == 100) { // SQLITE_ROW
+        const unsigned char *script = db_column_text(stmt, 0);
+        if (script) db_exec(db, (const char *)script, 0, 0, 0);
+    }
+    db_finalize(stmt);
+}
+
 static void load_deleted_media(void *db) {
     if (!db || !db_exec || !db_prepare || !db_column_int64 || !db_finalize) return;
     db_exec(db, "CREATE TEMP TABLE IF NOT EXISTS \"ktp_deleted_media\"(\"sentAt\" INTEGER PRIMARY KEY, \"mtype\" INTEGER);", 0, 0, 0);
@@ -73,14 +106,13 @@ static void load_deleted_media(void *db) {
 
 static void arm(void *db) {
     if (!db) return;
-    load_deleted_media(db);
-    void *stmt = 0;
-    if (db_prepare(db, BUILD_TRIGGERS, -1, &stmt, 0) != 0 || !stmt) return;
-    if (real_step(stmt) == 100) { // SQLITE_ROW
-        const unsigned char *script = db_column_text(stmt, 0);
-        if (script) db_exec(db, (const char *)script, 0, 0, 0);
+    if (g_keep_deleted) {
+        load_deleted_media(db);
+        exec_trigger_builder(db, BUILD_TRIGGERS);
     }
-    db_finalize(stmt);
+    if (g_keep_edited) {
+        exec_trigger_builder(db, BUILD_EDIT_TRIGGERS);
+    }
 }
 
 // Run before every write to a message table, so the triggers are in place
@@ -99,7 +131,7 @@ static int keep_step(void *stmt) {
         }
     }
     int rc = real_step(stmt);
-    if (is_msg_write && is_msg_update && db && (rc == 100 || rc == 101)) {
+    if (g_keep_deleted && is_msg_write && is_msg_update && db && (rc == 100 || rc == 101)) {
         load_deleted_media(db);
     }
     return rc;
@@ -208,7 +240,9 @@ static void dim_deleted(void) {
 
 __attribute__((constructor))
 static void keep_deleted_init(void) {
-    if (!setting("ktp_keep_deleted", 0)) return;
+    g_keep_deleted = setting("ktp_keep_deleted", 0);
+    g_keep_edited = setting("ktp_keep_edited", 0);
+    if (!g_keep_deleted && !g_keep_edited) return;
     hook_sqlcipher();
-    dim_deleted();
+    if (g_keep_deleted) dim_deleted();
 }
