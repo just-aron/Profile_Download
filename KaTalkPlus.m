@@ -945,24 +945,21 @@ typedef NS_ENUM(NSInteger, KTPSettingsPage) {
 }
 
 static UIImage *ktp_settingsBadgeIcon(NSString *symbolName, UIColor *bgColor, UIColor *fgColor) {
-    CGSize size = CGSizeMake(30.0, 30.0);
+    CGSize size = CGSizeMake(29.0, 29.0);
     UIGraphicsImageRenderer *renderer = [[UIGraphicsImageRenderer alloc] initWithSize:size];
     UIImage *img = [renderer imageWithActions:^(UIGraphicsImageRendererContext *ctx) {
-        CGRect rect = CGRectInset(CGRectMake(0.0, 0.0, size.width, size.height), 0.25, 0.25);
-        UIBezierPath *path = [UIBezierPath bezierPathWithRoundedRect:rect cornerRadius:8.0];
+        CGRect rect = CGRectMake(0.0, 0.0, size.width, size.height);
+        UIBezierPath *path = [UIBezierPath bezierPathWithRoundedRect:rect cornerRadius:7.0];
         [bgColor setFill];
         [path fill];
-        [[UIColor colorWithWhite:1.0 alpha:0.12] setStroke];
-        path.lineWidth = 0.5;
-        [path stroke];
 
         if (@available(iOS 13.0, *)) {
             UIImageSymbolConfiguration *cfg =
-                [UIImageSymbolConfiguration configurationWithPointSize:15.0 weight:UIImageSymbolWeightSemibold];
+                [UIImageSymbolConfiguration configurationWithPointSize:15.0 weight:UIImageSymbolWeightMedium];
             UIImage *sym = [UIImage systemImageNamed:symbolName withConfiguration:cfg];
             if (sym) {
                 sym = [sym imageWithTintColor:fgColor renderingMode:UIImageRenderingModeAlwaysOriginal];
-                CGFloat maxSide = 18.0;
+                CGFloat maxSide = 17.5;
                 CGFloat scale = MIN(maxSide / MAX(sym.size.width, 1.0), maxSide / MAX(sym.size.height, 1.0));
                 CGSize drawSize = CGSizeMake(sym.size.width * scale, sym.size.height * scale);
                 CGRect drawRect = CGRectMake((size.width - drawSize.width) / 2.0,
@@ -986,19 +983,28 @@ static UIImage *ktp_settingsBadgeIcon(NSString *symbolName, UIColor *bgColor, UI
 }
 
 - (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)indexPath {
-    UIColor *kakaoYellow = [UIColor colorWithRed:0xFE / 255.0 green:0xE5 / 255.0 blue:0.0 alpha:1.0];
-    UIColor *kakaoGold   = [UIColor colorWithRed:0xF5 / 255.0 green:0xB8 / 255.0 blue:0.0 alpha:1.0];
-    UIColor *kakaoDark   = [UIColor colorWithRed:0x19 / 255.0 green:0x19 / 255.0 blue:0x19 / 255.0 alpha:1.0];
-    UIColor *kakaoBrown  = [UIColor colorWithRed:0x3C / 255.0 green:0x1E / 255.0 blue:0x1E / 255.0 alpha:1.0];
-    UIColor *kakaoSlate  = [UIColor colorWithRed:0x2C / 255.0 green:0x2C / 255.0 blue:0x2E / 255.0 alpha:1.0];
-    UIColor *kakaoGray   = [UIColor colorWithRed:0x5C / 255.0 green:0x5C / 255.0 blue:0x60 / 255.0 alpha:1.0];
+    UIColor *white = [UIColor whiteColor];
+    UIColor *blueColor = [UIColor blueColor];
+    UIColor *indigoColor = [UIColor purpleColor];
+    UIColor *greenColor = [UIColor greenColor];
+    UIColor *orangeColor = [UIColor orangeColor];
+    UIColor *grayColor = [UIColor grayColor];
+    UIColor *tealColor = [UIColor colorWithRed:0.19 green:0.69 blue:0.78 alpha:1.0];
+    if (@available(iOS 13.0, *)) {
+        blueColor = [UIColor systemBlueColor];
+        indigoColor = [UIColor systemIndigoColor];
+        greenColor = [UIColor systemGreenColor];
+        orangeColor = [UIColor systemOrangeColor];
+        grayColor = [UIColor systemGrayColor];
+        tealColor = [UIColor systemTealColor];
+    }
 
     if (indexPath.section == 0) {
         switch (indexPath.row) {
-            case 0: return [self makeMenuCellWithTitle:@"다운로드" symbol:@"arrow.down.to.line" bgColor:kakaoSlate fgColor:kakaoYellow];
-            case 1: return [self makeMenuCellWithTitle:@"탭 바" symbol:@"dock.rectangle" bgColor:kakaoBrown fgColor:kakaoYellow];
-            case 2: return [self makeMenuCellWithTitle:@"채팅" symbol:@"message.fill" bgColor:kakaoYellow fgColor:kakaoDark];
-            default: return [self makeMenuCellWithTitle:@"홈 및 피드" symbol:@"house.fill" bgColor:kakaoGold fgColor:kakaoDark];
+            case 0: return [self makeMenuCellWithTitle:@"다운로드" symbol:@"arrow.down.to.line" bgColor:blueColor fgColor:white];
+            case 1: return [self makeMenuCellWithTitle:@"탭 바" symbol:@"dock.rectangle" bgColor:indigoColor fgColor:white];
+            case 2: return [self makeMenuCellWithTitle:@"채팅" symbol:@"message.fill" bgColor:greenColor fgColor:white];
+            default: return [self makeMenuCellWithTitle:@"홈 및 피드" symbol:@"house.fill" bgColor:orangeColor fgColor:white];
         }
     }
 
@@ -1008,17 +1014,17 @@ static UIImage *ktp_settingsBadgeIcon(NSString *symbolName, UIColor *bgColor, UI
             cell.textLabel.text = @"임시 캐시 정리";
             cell.textLabel.font = [UIFont systemFontOfSize:15 weight:UIFontWeightRegular];
             cell.detailTextLabel.text = self.cacheSizeText ?: @"계산 중...";
-            cell.imageView.image = ktp_settingsBadgeIcon(@"trash.fill", kakaoGray, [UIColor whiteColor]);
+            cell.imageView.image = ktp_settingsBadgeIcon(@"trash.fill", grayColor, white);
             cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
             return cell;
         }
         UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
         if (indexPath.row == 1) {
             cell.textLabel.text = @"설정 백업 (파일로 저장)";
-            cell.imageView.image = ktp_settingsBadgeIcon(@"square.and.arrow.up.fill", kakaoBrown, kakaoYellow);
+            cell.imageView.image = ktp_settingsBadgeIcon(@"square.and.arrow.up", tealColor, white);
         } else {
             cell.textLabel.text = @"설정 불러오기 (파일 선택)";
-            cell.imageView.image = ktp_settingsBadgeIcon(@"folder.fill", kakaoBrown, kakaoYellow);
+            cell.imageView.image = ktp_settingsBadgeIcon(@"square.and.arrow.down", tealColor, white);
         }
         cell.textLabel.font = [UIFont systemFontOfSize:15 weight:UIFontWeightRegular];
         cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
@@ -1533,12 +1539,8 @@ static void ktp_applyTabVisibilityToHandle(KTPTabBarHandle *handle) {
 @interface KTPNativeTabBar : UITabBar <UITabBarDelegate>
 @property (nonatomic, weak) KTPTabBarHandle *handle;
 @property (nonatomic, strong) NSTimer *badgeTimer;
-@property (nonatomic, strong) NSTimer *coverTimer;
-@property (nonatomic, assign) CFTimeInterval coveredSince; // 0: not covered
-@property (nonatomic, assign) BOOL coverHidden;
 - (void)ktp_sync;
 - (void)ktp_syncBadges;
-- (void)ktp_syncCover;
 @end
 
 static UIControl *ktp_controlIn(UIView *v) {
@@ -1606,41 +1608,11 @@ static NSString *ktp_badgeValueForTabItem(UIView *tabItem) {
 
 static BOOL ktp_scrollVisibleListToTop(UIView *view, UIWindow *window);
 
-// YES when another screen (profile viewer, sheet, ...) is drawn over the app's
-// own tab bar. Looks at what is on top at the bar's centre and counts it only if
-// it is stacked above the bar, so content underneath never counts.
-static BOOL ktp_isBarCovered(UIView *barView, UIView *nativeBar) {
-    // A finished full screen presentation takes the screens behind it, the app's
-    // bar included, off the window (or hides them): that is covered too.
-    UIWindow *window = barView.window;
-    if (!window) return YES;
-    for (UIView *v = barView; v && v != window; v = v.superview) {
-        if (v.hidden || v.alpha < 0.05) return YES;
-    }
-    BOOL wasEnabled = nativeBar.userInteractionEnabled;
-    nativeBar.userInteractionEnabled = NO; // look past our own bar
-    CGPoint center = CGPointMake(CGRectGetMidX(barView.bounds), CGRectGetMidY(barView.bounds));
-    UIView *hit = [window hitTest:[barView convertPoint:center toView:window] withEvent:nil];
-    nativeBar.userInteractionEnabled = wasEnabled;
-    if (!hit) return NO;
-    UIView *branch = barView;
-    for (UIView *common = barView.superview; common; branch = common, common = common.superview) {
-        if (hit == common) return NO;
-        if (![hit isDescendantOfView:common]) continue;
-        UIView *other = hit;
-        while (other.superview != common) other = other.superview;
-        return [common.subviews indexOfObject:other] > [common.subviews indexOfObject:branch];
-    }
-    return NO;
-}
-
 @implementation KTPNativeTabBar
 
 - (void)dealloc {
     [self.badgeTimer invalidate];
     self.badgeTimer = nil;
-    [self.coverTimer invalidate];
-    self.coverTimer = nil;
 }
 
 - (void)willMoveToWindow:(UIWindow *)newWindow {
@@ -1656,34 +1628,6 @@ static BOOL ktp_isBarCovered(UIView *barView, UIView *nativeBar) {
             [weakSelf ktp_syncBadges];
         }];
     }
-    if (!newWindow) {
-        [self.coverTimer invalidate];
-        self.coverTimer = nil;
-    } else if (!self.coverTimer) {
-        __weak typeof(self) weakSelf = self;
-        self.coverTimer = [NSTimer timerWithTimeInterval:1.0 / 30.0
-                                                 repeats:YES
-                                                   block:^(NSTimer * _Nonnull timer) {
-            [weakSelf ktp_syncCover];
-        }];
-        [[NSRunLoop mainRunLoop] addTimer:self.coverTimer forMode:NSRunLoopCommonModes];
-    }
-}
-
-// Presenting a screen does not lay the app's bar out again, so this is polled.
-- (void)ktp_syncCover {
-    UIView *barView = self.handle.barView;
-    if (!self.window || self.hidden || !barView || gKTPPoppingToRoot) return;
-    if (!ktp_isBarCovered(barView, self)) { // show again at once
-        self.coveredSince = 0;
-        self.coverHidden = NO;
-    } else if (self.coveredSince == 0) {
-        self.coveredSince = CACurrentMediaTime();
-    } else if (CACurrentMediaTime() - self.coveredSince > 0.25) {
-        self.coverHidden = YES; // not just a passing transition view
-    }
-    CGFloat alpha = self.coverHidden ? 0.0 : barView.alpha;
-    if (self.alpha != alpha) self.alpha = alpha;
 }
 
 - (void)ktp_syncBadges {
@@ -1857,8 +1801,7 @@ static BOOL ktp_applyNativeBar(KTPTabBarHandle *handle) {
         : (barView.hidden || !barView.window || ktp_isTabNavPushedInWindow(window));
 
     if (!gKTPPoppingToRoot) {
-        BOOL stillCovered = bar.coverHidden && ktp_isBarCovered(barView, bar);
-        bar.alpha = (shouldHide || stillCovered) ? 0.0 : barView.alpha;
+        bar.alpha = shouldHide ? 0.0 : barView.alpha;
         bar.hidden = shouldHide;
     }
     if (!shouldHide && !gKTPPoppingToRoot && hostView.subviews.lastObject != bar) {
@@ -1981,9 +1924,6 @@ static void ktp_applyGlassToHandle(KTPTabBarHandle *handle) {
 
 static void ktp_applyAllToHandle(KTPTabBarHandle *handle) {
     if (!handle || !handle.barView || gKTPInLayoutApply) return;
-    // On iOS 26 a system UITabBar already draws Liquid Glass. Changing one from its
-    // own layout pass made UITabBarController lay out forever (watchdog 8BADF00D).
-    if ([handle.barView isKindOfClass:[UITabBar class]] && NSClassFromString(@"UIGlassEffect")) return;
     gKTPInLayoutApply = YES;
     ktp_applyTabVisibilityToHandle(handle);
     ktp_applyGlassToHandle(handle);
@@ -4734,58 +4674,60 @@ __attribute__((constructor))
 static void ktp_init(void) {
     static dispatch_once_t onceToken;
     dispatch_once(&onceToken, ^{
-        Class tbCls = [UITabBar class];
-        ktp_swizzle(tbCls, @selector(layoutSubviews), @selector(ktp_layoutSubviews));
-        ktp_swizzle(tbCls, @selector(didMoveToWindow), @selector(ktp_didMoveToWindow));
-        Class navCls = [UINavigationController class];
-        ktp_swizzle(navCls, @selector(pushViewController:animated:), @selector(ktp_pushViewController:animated:));
-        ktp_swizzle(navCls, @selector(popViewControllerAnimated:), @selector(ktp_popViewControllerAnimated:));
-        ktp_swizzle(navCls, @selector(popToRootViewControllerAnimated:), @selector(ktp_popToRootViewControllerAnimated:));
-        ktp_swizzle(navCls, @selector(popToViewController:animated:), @selector(ktp_popToViewController:animated:));
-        Class phMgrCls = [PHImageManager class];
-        ktp_swizzle(phMgrCls,
-                    @selector(requestImageDataAndOrientationForAsset:options:resultHandler:),
-                    @selector(ktp_requestImageDataAndOrientationForAsset:options:resultHandler:));
+        dispatch_async(dispatch_get_main_queue(), ^{
+            Class tbCls = [UITabBar class];
+            ktp_swizzle(tbCls, @selector(layoutSubviews), @selector(ktp_layoutSubviews));
+            ktp_swizzle(tbCls, @selector(didMoveToWindow), @selector(ktp_didMoveToWindow));
+            Class navCls = [UINavigationController class];
+            ktp_swizzle(navCls, @selector(pushViewController:animated:), @selector(ktp_pushViewController:animated:));
+            ktp_swizzle(navCls, @selector(popViewControllerAnimated:), @selector(ktp_popViewControllerAnimated:));
+            ktp_swizzle(navCls, @selector(popToRootViewControllerAnimated:), @selector(ktp_popToRootViewControllerAnimated:));
+            ktp_swizzle(navCls, @selector(popToViewController:animated:), @selector(ktp_popToViewController:animated:));
+            Class phMgrCls = [PHImageManager class];
+            ktp_swizzle(phMgrCls,
+                        @selector(requestImageDataAndOrientationForAsset:options:resultHandler:),
+                        @selector(ktp_requestImageDataAndOrientationForAsset:options:resultHandler:));
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wdeprecated-declarations"
-        ktp_swizzle(phMgrCls,
-                    @selector(requestImageDataForAsset:options:resultHandler:),
-                    @selector(ktp_requestImageDataForAsset:options:resultHandler:));
+            ktp_swizzle(phMgrCls,
+                        @selector(requestImageDataForAsset:options:resultHandler:),
+                        @selector(ktp_requestImageDataForAsset:options:resultHandler:));
 #pragma clang diagnostic pop
-        ktp_swizzle([PHAssetResourceManager class],
-                    @selector(writeDataForAssetResource:toFile:options:completionHandler:),
-                    @selector(ktp_writeDataForAssetResource:toFile:options:completionHandler:));
-        ktp_swizzle([AVAssetExportSession class],
-                    @selector(exportAsynchronouslyWithCompletionHandler:),
-                    @selector(ktp_exportAsynchronouslyWithCompletionHandler:));
-        ktp_swizzle([SFSafariViewController class],
-                    @selector(initWithURL:configuration:),
-                    @selector(ktp_initWithURL:configuration:));
-        ktp_swizzle([UIWindow class],
-                    @selector(sendEvent:),
-                    @selector(ktp_sendEvent:));
-        ktp_swizzle([UIViewController class],
-                    @selector(presentViewController:animated:completion:),
-                    @selector(ktp_presentViewController:animated:completion:));
-        ktp_swizzle([WKWebView class],
-                    @selector(loadRequest:),
-                    @selector(ktp_loadRequest:));
-        ktp_swizzle([UIApplication class],
-                    @selector(sendAction:to:from:forEvent:),
-                    @selector(ktp_sendAction:to:from:forEvent:));
-        ktp_swizzle([CXCallController class],
-                    @selector(requestTransaction:completion:),
-                    @selector(ktp_requestTransaction:completion:));
-        ktp_swizzle([UITableView class],
-                    @selector(didMoveToWindow),
-                    @selector(ktp_kb_didMoveToWindow));
-        Class avCls = [AVPlayer class];
-        ktp_swizzle(avCls, @selector(play), @selector(ktp_play));
-        ktp_swizzle(avCls, @selector(playImmediatelyAtRate:), @selector(ktp_playImmediatelyAtRate:));
-        ktp_swizzle(avCls, @selector(setRate:), @selector(ktp_setRate:));
-        ktp_swizzle([AVPlayerLayer class], @selector(setPlayer:), @selector(ktp_setPlayer:));
-        ktp_blockSubTabToggle();
-        ktp_installAutoExpandOpenChats();
-        [[KTPMediaSaver shared] start];
+            ktp_swizzle([PHAssetResourceManager class],
+                        @selector(writeDataForAssetResource:toFile:options:completionHandler:),
+                        @selector(ktp_writeDataForAssetResource:toFile:options:completionHandler:));
+            ktp_swizzle([AVAssetExportSession class],
+                        @selector(exportAsynchronouslyWithCompletionHandler:),
+                        @selector(ktp_exportAsynchronouslyWithCompletionHandler:));
+            ktp_swizzle([SFSafariViewController class],
+                        @selector(initWithURL:configuration:),
+                        @selector(ktp_initWithURL:configuration:));
+            ktp_swizzle([UIWindow class],
+                        @selector(sendEvent:),
+                        @selector(ktp_sendEvent:));
+            ktp_swizzle([UIViewController class],
+                        @selector(presentViewController:animated:completion:),
+                        @selector(ktp_presentViewController:animated:completion:));
+            ktp_swizzle([WKWebView class],
+                        @selector(loadRequest:),
+                        @selector(ktp_loadRequest:));
+            ktp_swizzle([UIApplication class],
+                        @selector(sendAction:to:from:forEvent:),
+                        @selector(ktp_sendAction:to:from:forEvent:));
+            ktp_swizzle([CXCallController class],
+                        @selector(requestTransaction:completion:),
+                        @selector(ktp_requestTransaction:completion:));
+            ktp_swizzle([UITableView class],
+                        @selector(didMoveToWindow),
+                        @selector(ktp_kb_didMoveToWindow));
+            Class avCls = [AVPlayer class];
+            ktp_swizzle(avCls, @selector(play), @selector(ktp_play));
+            ktp_swizzle(avCls, @selector(playImmediatelyAtRate:), @selector(ktp_playImmediatelyAtRate:));
+            ktp_swizzle(avCls, @selector(setRate:), @selector(ktp_setRate:));
+            ktp_swizzle([AVPlayerLayer class], @selector(setPlayer:), @selector(ktp_setPlayer:));
+            ktp_blockSubTabToggle();
+            ktp_installAutoExpandOpenChats();
+            [[KTPMediaSaver shared] start];
+        });
     });
 }
